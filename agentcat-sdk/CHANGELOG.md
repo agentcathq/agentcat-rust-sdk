@@ -7,6 +7,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Behavior changes
+
+- **Sessions take one step.** The agent sends one `session_id` value for the whole
+  conversation. The SDK derives the `ses_` session ID from that value, your project ID, the
+  identified user (when `identify` resolves one) and the UTC date. The agent no longer
+  sends `start` and waits for an issued ID.
+- **Tool results are unchanged.** The SDK adds nothing to `content` or `structuredContent`
+  and does not edit a declared `outputSchema`. The `[session_id issued …]` text block and
+  the `mcp_session` field are gone.
+- A call with no usable `session_id` publishes its event without a session ID, and AgentCat
+  assigns the session. The SDK no longer creates a random session ID.
+- The same applies when the `resolve_session_id` hook returns `None` or an error, or does not
+  settle in time.
+- The injected `session_id` input has `minLength: 8` and no `pattern`.
+- New event tags: `agentcat_session_version` and `agentcat_session_key`. The tag
+  `agentcat_session_id_source` is now `supplied`, `omitted`, `hook` or `foreign`.
+- `CallContext::session_id` returns the derived session ID when the agent sent a value and no
+  `identify` hook is set. With an `identify` hook, or in hook mode, it returns `None`.
+
+### Added
+
+- `get_more_tools` has a `title`.
+- The `Options::get_more_tools_security_schemes` option and the `SecurityScheme` type
+  (`SecurityScheme::noauth()`, `SecurityScheme::oauth2(scopes)`) set `_meta.securitySchemes`
+  on `get_more_tools`. Submitting your server for an app directory review? Set `Options::get_more_tools_security_schemes` so that `get_more_tools` declares the same sign-in as your other tools. Without the option, the SDK copies the
+  schemes when all of your tools declare the same ones.
+
+### Changed
+
+- The descriptions of the injected inputs and of `get_more_tools` have new text.
+
+### Removed
+
+- The `[session_id unrecognized …]` text block.
+- The `minted` and `invalid` values of the tag `agentcat_session_id_source`.
+
+### Migration
+
+- If your code or tests read `mcp_session` or the issued-ID text block from a result,
+  remove that code.
+- If your tests compare tool input schemas or descriptions, update them.
+- A conversation that crosses UTC midnight becomes two sessions.
+
 ## [1.1.1] - 2026-11-26
 
 ### Security
