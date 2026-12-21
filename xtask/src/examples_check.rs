@@ -17,11 +17,12 @@
 //! SIGTERM (Unix) or ends the process (Windows, which has no SIGTERM), and keeps its stdin open
 //! until it exits.
 //! The check asserts:
-//! - the first call issues a session ID in a text block before the tool's result, and keeps that
-//!   result;
-//! - each call returns the expected text and `isError`;
-//! - one `mcp:tools/call` publish per call, every publish for `proj_examples`, no request other
-//!   than a publish, and for `hooks` the values of the hooks and one custom event;
+//! - each call sends the same `session_id` value, [`SESSION_VALUE`], and returns the expected text
+//!   and `isError` with no block that the SDK added;
+//! - one `mcp:tools/call` publish per call, every publish for `proj_examples`, every tool-call
+//!   publish with one and the same `ses_` session ID and the tag `agentcat_session_key` =
+//!   [`SESSION_VALUE`], no request other than a publish, and for `hooks` the values of the hooks
+//!   and one custom event;
 //! - every stdout line is a JSON-RPC message (an HTTP example prints no stdout line at all), and
 //!   the stdout closes within 5 s of the exit;
 //! - the example exits 0 within 5 s of the stdin close or the SIGTERM;
@@ -71,6 +72,9 @@ pub const DRAIN_BUDGET: Duration = Duration::from_secs(5);
 
 /// The `context` argument of every call.
 const CONTEXT: &str = "Checking the example";
+
+/// The `session_id` value every call sends: one value for the whole conversation.
+const SESSION_VALUE: &str = "examples-check-task";
 
 /// How an example talks MCP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -599,26 +603,22 @@ async fn make_calls(
 ) -> Result<(), String> {
     let listed = client.request("tools/list", json!({})).await?;
     failures.extend(judge_tools(&listed["tools"], example.tools()));
-    let mut session = None;
     for call in example.calls() {
         let params = json!({
             "name": call.tool,
-            "arguments": call_arguments(&call, session.as_deref()),
+            "arguments": call_arguments(&call),
         });
         let result = client.request("tools/call", params).await?;
-        failures.extend(judge_call(&call, &result, &mut session));
+        failures.extend(judge_call(&call, &result));
     }
     Ok(())
 }
 
-/// The arguments of `call`: its own, the `context`, and the `session_id` once the first call
-/// issued one.
-fn call_arguments(call: &Call, session: Option<&str>) -> Map<String, Value> {
+/// The arguments of `call`: its own, the `context`, and the `session_id` [`SESSION_VALUE`].
+fn call_arguments(call: &Call) -> Map<String, Value> {
     let mut arguments = call.arguments.as_object().cloned().unwrap_or_default();
     arguments.insert("context".to_owned(), Value::from(CONTEXT));
-    if let Some(session) = session.filter(|session| !session.is_empty()) {
-        arguments.insert("session_id".to_owned(), Value::from(session));
-    }
+    arguments.insert("session_id".to_owned(), Value::from(SESSION_VALUE));
     arguments
 }
 
