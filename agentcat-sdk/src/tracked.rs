@@ -336,8 +336,8 @@ impl<H: ServerHandler> ServerHandler for Tracked<H> {
         self.inner.unsubscribe(request, context)
     }
 
-    /// The tool-call pipeline around the handler's `call_tool`: interception, stripping,
-    /// mint-back and the record of the call; on a handle that is off, the handler's `call_tool`
+    /// The tool-call pipeline around the handler's `call_tool`: interception, stripping and the
+    /// record of the call; on a handle that is off, the handler's `call_tool`
     /// with a [`CallContext`](crate::CallContext) without session or agent.
     fn call_tool(
         &self,
@@ -383,8 +383,9 @@ impl<H: ServerHandler> ServerHandler for Tracked<H> {
         }
     }
 
-    /// The injected descriptor of `get_more_tools`, or the handler's tool through the pipeline,
-    /// so the call path sees what the listing showed. The pipeline's log lines are dropped: the
+    /// The injected descriptor of `get_more_tools` (with the security schemes of the options, else
+    /// those the last listing gave it), or the handler's tool through the pipeline, so the call
+    /// path sees what the listing showed. The pipeline's log lines are dropped: the
     /// listing logs them once. On a handle that is off, the handler's tool.
     fn get_tool(&self, name: &str) -> Option<Tool> {
         let shared = self.agentcat.inner();
@@ -392,7 +393,15 @@ impl<H: ServerHandler> ServerHandler for Tracked<H> {
             return self.inner.get_tool(name);
         }
         if shared.options.report_missing() && name == GET_MORE_TOOLS_NAME {
-            return Some(get_more_tools_tool());
+            let schemes = shared
+                .options
+                .get_more_tools_security_schemes_json()
+                .or_else(|| {
+                    shared.with_registry::<H, _>(|registry| {
+                        registry.state_mut().get_more_tools_security_schemes.clone()
+                    })
+                });
+            return Some(get_more_tools_tool(schemes.as_deref()));
         }
         self.lookup_tool(name).map(|(tool, _entry)| tool)
     }

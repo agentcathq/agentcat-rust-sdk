@@ -9,9 +9,9 @@ use serde_json::{Map, Value, json};
 
 use super::{
     CONTEXT_PARAM, InjectConfig, InjectState, InjectedList, build_injected_list,
-    get_more_tools_tool, inject_tool,
+    get_more_tools_tool, inject_tool, shared_security_schemes,
 };
-use crate::config::Options;
+use crate::config::{Options, SecurityScheme};
 use crate::constants::{AGENT_ID_PARAM, GET_MORE_TOOLS_NAME, SESSION_ID_PARAM};
 use crate::test_support::strategies::{edge_string, tool_list};
 use crate::test_support::{assert_same_json_text, config, vectors};
@@ -29,13 +29,24 @@ const KINDS: [&str; 8] = [
 ];
 
 /// The keys of the options of a case.
-const OPTION_KEYS: [&str; 5] = [
+const OPTION_KEYS: [&str; 6] = [
     "enable_report_missing",
     "enable_tracing",
     "enable_tool_call_context",
     "enable_agent_tracking",
     "custom_context_description",
+    "get_more_tools_security_schemes",
 ];
+
+/// The [`SecurityScheme`] of the scheme `fixture`: `{"type": "noauth"}` or
+/// `{"type": "oauth2", "scopes": [...]}`.
+fn scheme_from_json(fixture: &Value) -> SecurityScheme {
+    match fixture["type"].as_str() {
+        Some("noauth") => SecurityScheme::noauth(),
+        Some("oauth2") => SecurityScheme::oauth2(strings(&fixture["scopes"])),
+        _ => panic!("unknown security scheme {fixture}"),
+    }
+}
 
 /// The kind (name prefix) of the case `name`.
 fn kind_of(name: &str) -> &'static str {
@@ -48,8 +59,8 @@ fn kind_of(name: &str) -> &'static str {
         .unwrap_or_else(|| panic!("{name}: unknown kind"))
 }
 
-/// The [`Options`] of the options `fixture`: the four switches, and the context description when
-/// `fixture` has one.
+/// The [`Options`] of the options `fixture`: the four switches, and the context description and the
+/// security schemes of `get_more_tools` when `fixture` has them.
 fn options_from_json(fixture: &Value) -> Options {
     let fixture = fixture
         .as_object()
@@ -68,9 +79,16 @@ fn options_from_json(fixture: &Value) -> Options {
         .enable_tracing(flag("enable_tracing"))
         .enable_tool_call_context(flag("enable_tool_call_context"))
         .enable_agent_tracking(flag("enable_agent_tracking"));
-    match fixture.get("custom_context_description") {
+    let options = match fixture.get("custom_context_description") {
         None => options,
         Some(text) => options.custom_context_description(text.as_str().unwrap()),
+    };
+    match fixture.get("get_more_tools_security_schemes") {
+        None => options,
+        Some(schemes) => {
+            let schemes = schemes.as_array().unwrap().iter().map(scheme_from_json);
+            options.get_more_tools_security_schemes(schemes)
+        }
     }
 }
 
@@ -161,7 +179,7 @@ fn check_tool(tool: &Tool, fixture: &Value, context: &str) {
 }
 
 /// Checks the list of one page against the fixture's: tool names in order, each tool, the registry
-/// (map order ignored, parameter order compared), the output registry and the declared set as sets,
+/// (map order ignored, parameter order compared), the declared set as a set,
 /// and the log lines in order. `declared_before` is the declared set before the page: the names the
 /// page adds are the entries that declare `session_id`.
 fn check_page(
@@ -194,14 +212,10 @@ fn check_page(
     );
     assert_eq!(registry, expected_registry(fixture), "{context}: registry");
 
-    let output: BTreeSet<&str> = list
-        .entries
-        .iter()
-        .filter(|(_, entry)| entry.output_injected)
-        .map(|(name, _)| name.as_str())
-        .collect();
-    let expected_output: BTreeSet<&str> = strings(&fixture["outputRegistry"]).into_iter().collect();
-    assert_eq!(output, expected_output, "{context}: output registry");
+    assert!(
+        fixture.get("outputRegistry").is_none(),
+        "{context}: the pipeline has no output registry"
+    );
 
     let declared: BTreeSet<&str> = state
         .declared_session_params
@@ -314,7 +328,11 @@ fn inject_tool_follows_the_fixture_cases() {
             config.report_missing && tools.iter().any(|tool| tool.name == GET_MORE_TOOLS_NAME);
         let mut listed = tools;
         if config.report_missing && !shadowed {
-            listed.push(get_more_tools_tool());
+            let schemes = config
+                .get_more_tools_security_schemes
+                .clone()
+                .or_else(|| shared_security_schemes(&listed));
+            listed.push(get_more_tools_tool(schemes.as_deref()));
         }
         let key = |tool: &Tool| {
             if tool.name.is_empty() {
@@ -325,7 +343,6 @@ fn inject_tool_follows_the_fixture_cases() {
         };
         let keys: Vec<String> = listed.iter().map(key).collect();
         let registry = expected_registry(fixture);
-        let output = strings(&fixture["outputRegistry"]);
         let declared = strings(&fixture["declaredSessionParams"]);
         let single = listed.len() == 1 && !shadowed;
         for (i, tool) in listed.into_iter().enumerate() {
@@ -340,11 +357,6 @@ fn inject_tool_follows_the_fixture_cases() {
             check_tool(&tool, &fixture["tools"][i], &context);
             let params = registry.get(key.as_str()).cloned().unwrap_or_default();
             assert_eq!(entry.injected, params, "{context}: injected");
-            assert_eq!(
-                entry.output_injected,
-                output.contains(&key.as_str()),
-                "{context}: output"
-            );
             assert_eq!(
                 entry.declares_session,
                 declared.contains(&key.as_str()),
@@ -366,13 +378,74 @@ fn get_more_tools_tool_is_the_pinned_descriptor() {
         .find(|case| vectors::name(case) == "get_more_tools_descriptor")
         .and_then(|mut case| case.remove("value"))
         .unwrap();
-    let tool = serde_json::to_value(get_more_tools_tool()).unwrap();
+    let tool = serde_json::to_value(get_more_tools_tool(None)).unwrap();
     assert_same_json_text(&tool, &descriptor, "get_more_tools");
+}
+
+/// With security schemes, the tool is the pinned descriptor with `_meta.securitySchemes`.
+#[test]
+fn get_more_tools_tool_with_schemes_is_the_pinned_descriptor() {
+    let case = vectors::cases("constants")
+        .into_iter()
+        .find(|case| vectors::name(case) == "get_more_tools_descriptor_with_schemes")
+        .unwrap();
+    let schemes = case["input"].as_array().unwrap();
+    let tool = serde_json::to_value(get_more_tools_tool(Some(schemes))).unwrap();
+    assert_same_json_text(&tool, &case["value"], "get_more_tools with schemes");
+    let typed: Vec<Value> = [SecurityScheme::oauth2(["read"])]
+        .iter()
+        .map(SecurityScheme::to_json)
+        .collect();
+    assert_eq!(
+        &typed, schemes,
+        "SecurityScheme::oauth2 writes the pinned scheme"
+    );
+    assert_eq!(
+        SecurityScheme::noauth().to_json(),
+        json!({"type": "noauth"})
+    );
+}
+
+/// The shared-copy rule of `get_more_tools`: the schemes that every tool declares alike (as JSON
+/// text, so key order counts), else none: a tool without them, a value that is not a list, two
+/// different lists, or no tools.
+#[test]
+fn shared_security_schemes_need_every_tool_alike() {
+    let tool = |meta: Value| -> Tool {
+        serde_json::from_value(
+            json!({"name": "t", "inputSchema": {"type": "object"}, "_meta": meta}),
+        )
+        .unwrap()
+    };
+    let bare: Tool = serde_json::from_value(json!({"name": "b", "inputSchema": {}})).unwrap();
+    let read = json!([{"type": "oauth2", "scopes": ["read"]}]);
+    let reordered = json!([{"scopes": ["read"], "type": "oauth2"}]);
+    let schemes = |value: &Value| tool(json!({"securitySchemes": value}));
+    assert_eq!(
+        shared_security_schemes(&[schemes(&read), schemes(&read)]),
+        read.as_array().cloned()
+    );
+    assert_eq!(
+        shared_security_schemes(&[schemes(&json!([]))]),
+        Some(vec![])
+    );
+    assert_eq!(shared_security_schemes(&[]), None);
+    assert_eq!(shared_security_schemes(&[schemes(&read), bare]), None);
+    assert_eq!(
+        shared_security_schemes(&[schemes(&read), schemes(&reordered)]),
+        None
+    );
+    assert_eq!(
+        shared_security_schemes(&[schemes(&json!({"type": "noauth"}))]),
+        None
+    );
+    assert_eq!(shared_security_schemes(&[tool(json!({"other": 1}))]), None);
 }
 
 /// A listing never mutates the customer's tool objects or their output schemas: the pipeline edits
 /// schemas with `Arc::make_mut`, so a clone of a listed tool that shares its schemas keeps them as
-/// they were, also for a tool whose injection fails.
+/// they were, also for a tool whose injection fails; and the listed output schemas are the
+/// customer's.
 #[test]
 fn shared_schemas_stay_unchanged() {
     let tools: Vec<Tool> = [
@@ -383,7 +456,7 @@ fn shared_schemas_stay_unchanged() {
         }),
         json!({
             "name": "failing",
-            "inputSchema": {"type": "object", "properties": {}},
+            "inputSchema": {"type": "object", "properties": "x"},
             "outputSchema": {"type": "object", "properties": "x"},
         }),
     ]
@@ -404,6 +477,9 @@ fn shared_schemas_stay_unchanged() {
     let list = build_injected_list(&InjectConfig::from_options(&options), tools, &mut state);
     assert_ne!(list.tools[0], kept[0], "the pipeline injects into stats");
     assert_eq!(list.tools[1], kept[1], "failing is listed as it came");
+    for (listed, kept) in list.tools.iter().zip(&kept) {
+        assert_eq!(listed.output_schema, kept.output_schema, "{}", kept.name);
+    }
     let after: Vec<Value> = kept
         .iter()
         .map(|tool| serde_json::to_value(tool).unwrap())

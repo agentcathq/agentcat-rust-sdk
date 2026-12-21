@@ -29,8 +29,7 @@
 //! the thread that wrote each one.
 //!
 //! Requests compare as [`to_request_model`] writes the Rust request and [`expected_requests`] the
-//! fixture's one: each `evt_` ID is `<evt>` and each minted session `<minted>` (as the generator
-//! masks them), the timestamp is compared to the millisecond, tags compare as a map (sorted keys:
+//! fixture's one: each `evt_` ID is `<evt>` (as the generator masks it), the timestamp is compared to the millisecond, tags compare as a map (sorted keys:
 //! the Rust request holds them in a `HashMap`), a `null` `userIntent` is omitted, as the Rust wire
 //! omits it, and any other `userIntent` that is not a string is its `wire::stringify` text.
 use std::collections::BTreeMap;
@@ -52,9 +51,9 @@ use crate::config::{HookError, Options, UserIdentity};
 use crate::delivery::{LineWriter, Publisher};
 use crate::event::Event;
 use crate::event::assemble::EventJob;
-use crate::handles::is_valid_session_id;
 use crate::hooks::PendingHooks;
 use crate::pipeline::process::Redactors;
+use crate::pipeline::settle::PendingSession;
 use crate::sink::BoxFuture;
 use crate::wire;
 
@@ -201,7 +200,11 @@ pub(crate) fn job_of(case: &Map<String, Value>, runtime: Option<&Handle>) -> Eve
     EventJob {
         event: object(case["event"].clone()),
         hooks: hooks.unwrap_or_default(),
-        hook_mode: case.get("hook_mode") == Some(&Value::Bool(true)),
+        session: if case.get("hook_mode") == Some(&Value::Bool(true)) {
+            PendingSession::Hook
+        } else {
+            PendingSession::Settled
+        },
         runtime: runtime.cloned(),
         string_redaction,
         event_redaction,
@@ -460,13 +463,12 @@ fn sort_tags(model: &mut Map<String, Value>) {
 }
 
 /// `request` as the fixture's camelCase model, from its `serde_json` text (module docs): the `evt_`
-/// ID as `<evt>`, a session minted for it (its `agentcat_session_id_source` tag says `minted`) as
-/// `<minted>`, the timestamp in the ISO 8601 form with milliseconds, the tags sorted.
+/// ID as `<evt>`, the timestamp in the ISO 8601 form with milliseconds, the tags sorted.
 ///
 /// # Panics
 ///
-/// When the request has a field the model does not name, an ID that is not an `evt_` ID, a minted
-/// session that is not a session ID, or a timestamp that does not parse.
+/// When the request has a field the model does not name, an ID that is not an `evt_` ID, or a
+/// timestamp that does not parse.
 pub(crate) fn to_request_model(request: &PublishEventRequest) -> Value {
     let mut wire = object(serde_json::to_value(request).expect("a request is JSON"));
     let mut model = Map::new();
@@ -487,16 +489,6 @@ pub(crate) fn to_request_model(request: &PublishEventRequest) -> Value {
         "{id} is not an evt_ ID"
     );
     model.insert("id".to_owned(), Value::from("<evt>"));
-
-    if model
-        .get("tags")
-        .and_then(|tags| tags.get("agentcat_session_id_source"))
-        == Some(&Value::from("minted"))
-    {
-        let session = model["sessionId"].as_str().expect("a session");
-        assert!(is_valid_session_id(session), "{session}");
-        model.insert("sessionId".to_owned(), Value::from("<minted>"));
-    }
 
     if let Some(Value::String(timestamp)) = model.get_mut("timestamp") {
         let time = wire::parse_iso_millis(timestamp).expect("an RFC 3339 timestamp");

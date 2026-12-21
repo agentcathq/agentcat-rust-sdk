@@ -510,7 +510,8 @@ fn input_schema() -> impl Strategy<Value = Value> + Clone {
 
 /// An output schema of [`tool_list`]: a plain object schema (sometimes with `required` and
 /// `additionalProperties: false`), one without `properties`, `{"type": "array"}`, a composition, one
-/// that declares `mcp_session` (truthy or `false`), and `properties` that is a string, a number or an
+/// that declares an `mcp_session` property of its own (truthy or `false`), which the SDK leaves as it
+/// is, and `properties` that is a string, a number or an
 /// array.
 fn output_schema() -> impl Strategy<Value = Value> + Clone {
     let select = |values: Vec<Value>| prop::sample::select(values);

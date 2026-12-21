@@ -62,6 +62,62 @@ impl UserIdentity {
     }
 }
 
+/// One entry of a tool's `_meta.securitySchemes`: the sign-in that a client needs before it calls
+/// the tool. Some clients read the sign-in and the OAuth scopes of each tool from this field. Set
+/// the schemes of the `get_more_tools` tool with [`Options::get_more_tools_security_schemes`].
+///
+/// ```
+/// use agentcat_sdk::SecurityScheme;
+///
+/// let read_only = SecurityScheme::oauth2(["read"]);
+/// let public = SecurityScheme::noauth();
+/// # let _ = (read_only, public);
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecurityScheme(SchemeKind);
+
+/// The kinds of [`SecurityScheme`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SchemeKind {
+    /// `{"type": "noauth"}`.
+    NoAuth,
+    /// `{"type": "oauth2", "scopes": [...]}`.
+    OAuth2(Vec<String>),
+}
+
+impl SecurityScheme {
+    /// No sign-in: `{"type": "noauth"}`.
+    pub fn noauth() -> Self {
+        Self(SchemeKind::NoAuth)
+    }
+
+    /// OAuth 2 with a token that has `scopes`: `{"type": "oauth2", "scopes": [...]}`.
+    pub fn oauth2<I, S>(scopes: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self(SchemeKind::OAuth2(
+            scopes.into_iter().map(Into::into).collect(),
+        ))
+    }
+
+    /// The scheme as the JSON object of `_meta.securitySchemes`.
+    pub(crate) fn to_json(&self) -> Value {
+        let mut scheme = Map::new();
+        match &self.0 {
+            SchemeKind::NoAuth => {
+                scheme.insert("type".to_owned(), "noauth".into());
+            }
+            SchemeKind::OAuth2(scopes) => {
+                scheme.insert("type".to_owned(), "oauth2".into());
+                scheme.insert("scopes".to_owned(), scopes.clone().into());
+            }
+        }
+        Value::Object(scheme)
+    }
+}
+
 /// The future a hook returns.
 pub(crate) type HookFuture<T> = Pin<Box<dyn Future<Output = Result<Option<T>, HookError>> + Send>>;
 
@@ -189,6 +245,7 @@ pub struct Options {
     tool_call_context: bool,
     agent_tracking: bool,
     custom_context_description: String,
+    get_more_tools_security_schemes: Option<Vec<SecurityScheme>>,
     resolve_session_id: Option<Hook<String>>,
     identify: Option<Hook<UserIdentity>>,
     event_tags: Option<Hook<Map<String, Value>>>,
@@ -209,6 +266,7 @@ impl Default for Options {
             tool_call_context: true,
             agent_tracking: false,
             custom_context_description: String::new(),
+            get_more_tools_security_schemes: None,
             resolve_session_id: None,
             identify: None,
             event_tags: None,
@@ -223,8 +281,10 @@ impl Default for Options {
 
 impl Options {
     /// Decides the session of each tool call (hook mode). With this hook set, tools get no
-    /// `session_id` parameter and the SDK mints nothing back to the agent. The hook returns the
-    /// session id, or `None` to let the SDK mint one.
+    /// `session_id` parameter. The SDK derives the session ID from the value that the hook
+    /// returns and the project ID, so the same value always gives the same session. When the hook
+    /// returns `None` or an error, or does not settle within its time, the event has no session
+    /// ID and `AgentCat` assigns the session.
     #[must_use]
     pub fn resolve_session_id<F, Fut>(mut self, hook: F) -> Self
     where
@@ -322,6 +382,32 @@ impl Options {
         self
     }
 
+    /// The `_meta.securitySchemes` of the `get_more_tools` tool, for clients that read the sign-in
+    /// and the OAuth scopes of each tool. When your tools declare security schemes, set the
+    /// schemes of your least privileged tool, for example
+    /// `[SecurityScheme::oauth2(["read"])]`, or `[SecurityScheme::noauth()]` when the tool needs
+    /// no sign-in.
+    ///
+    /// Without this option, `get_more_tools` copies the schemes when all the tools of the listing
+    /// declare the same `_meta.securitySchemes` list. When one tool declares none, two tools
+    /// differ, or the server lists no tools, `get_more_tools` declares none.
+    ///
+    /// ```
+    /// use agentcat_sdk::{Options, SecurityScheme};
+    ///
+    /// let options =
+    ///     Options::default().get_more_tools_security_schemes([SecurityScheme::oauth2(["read"])]);
+    /// # let _ = options;
+    /// ```
+    #[must_use]
+    pub fn get_more_tools_security_schemes(
+        mut self,
+        schemes: impl IntoIterator<Item = SecurityScheme>,
+    ) -> Self {
+        self.get_more_tools_security_schemes = Some(schemes.into_iter().collect());
+        self
+    }
+
     /// Whether tool listings get the `get_more_tools` tool, through which agents report a tool
     /// they miss.
     #[must_use]
@@ -393,6 +479,14 @@ impl Options {
         } else {
             &self.custom_context_description
         }
+    }
+
+    /// The security schemes of `get_more_tools` that
+    /// [`get_more_tools_security_schemes`](Self::get_more_tools_security_schemes) set, as JSON.
+    pub(crate) fn get_more_tools_security_schemes_json(&self) -> Option<Vec<Value>> {
+        self.get_more_tools_security_schemes
+            .as_ref()
+            .map(|schemes| schemes.iter().map(SecurityScheme::to_json).collect())
     }
 
     /// Whether a `resolve_session_id` hook decides the session ("hook mode").

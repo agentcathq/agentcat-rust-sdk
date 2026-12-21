@@ -209,10 +209,11 @@ fn call_number(call: &ToolCall) -> u64 {
 }
 
 /// Concurrent calls ("each event keeps its own `session_id`, `agent_id`, and actor under
-/// interleaving"): ten calls at once, each with its own agent, each minting its own session, an
+/// interleaving"): ten calls at once, each with its own agent and its own conversation value, an
 /// `identify` hook that names a user per call and answers in the reverse order of the calls, and a
 /// tool that answers in the order of the calls (it waits too), so the hooks and the tools of the
-/// calls overlap. Each published event keeps the session, the agent and the actor of its own call.
+/// calls overlap. Each published event keeps the session key, the agent and the actor of its own
+/// call, and the ten derived session IDs differ.
 #[tokio::test]
 async fn concurrent_calls_keep_their_own_session_agent_and_actor() {
     const CALLS: u64 = 10;
@@ -233,42 +234,23 @@ async fn concurrent_calls_keep_their_own_session_agent_and_actor() {
             let Value::Object(arguments) = json!({
                 "msg": n.to_string(),
                 "delay_ms": 10 * n,
-                "session_id": "start",
+                "session_id": format!("conversation-{n}"),
                 "agent_id": format!("agent-{n}"),
             }) else {
                 unreachable!()
             };
-            let result = client
+            client
                 .call_tool(CallToolRequestParams::new("echo").with_arguments(arguments))
                 .await
                 .expect("the call succeeds");
-            let mint_back = result.content[0]
-                .as_text()
-                .expect("the mint-back block")
-                .text
-                .clone();
-            let session = mint_back
-                .lines()
-                .find_map(|line| line.strip_prefix("session_id: "))
-                .expect("the minted session")
-                .to_owned();
-            (n, session)
         }
     });
-    let sessions = futures::future::join_all(calls).await;
-    assert_eq!(
-        sessions
-            .iter()
-            .map(|(_, session)| session)
-            .collect::<BTreeSet<_>>()
-            .len(),
-        10,
-        "ten distinct sessions"
-    );
+    futures::future::join_all(calls).await;
 
     let events = fake.events().await;
     assert_eq!(events.len(), 10);
     let mut seen = BTreeSet::new();
+    let mut sessions = BTreeSet::new();
     for event in events {
         let user = event
             .identify_actor_given_id
@@ -284,14 +266,72 @@ async fn concurrent_calls_keep_their_own_session_agent_and_actor() {
             Some(&format!("agent-{n}")),
             "{event:?}"
         );
-        let (_, session) = sessions
-            .iter()
-            .find(|(sent, _)| *sent == n)
-            .expect("call n ran");
-        assert_eq!(event.session_id.as_ref(), Some(session), "{event:?}");
+        assert_eq!(
+            tags.get("agentcat_session_key"),
+            Some(&format!("conversation-{n}")),
+            "{event:?}"
+        );
+        let session = event.session_id.clone().expect("a derived session");
+        assert!(session.starts_with("ses_"), "{session}");
+        sessions.insert(session);
         seen.insert(n);
     }
     assert_eq!(seen.len(), 10, "one event per call");
+    assert_eq!(sessions.len(), 10, "ten distinct sessions");
+}
+
+/// The session ID is derived after the `identify` hook settles: two calls with the same
+/// conversation value and the same identified user share one session ID, and the same value with
+/// another user gives another one. The hook is slower than the tool, so the ID can only come from
+/// the settled hook.
+#[tokio::test]
+async fn derived_session_follows_the_identified_user() {
+    let fake = Fake::new();
+    let options = Options::default().identify(|call: ToolCall| async move {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let user = call
+            .arguments()
+            .and_then(|arguments| arguments.get("msg"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        Ok::<_, HookError>(Some(UserIdentity::new(user)))
+    });
+    let client = connect(fake.agentcat("proj_1", options).track(Echo)).await;
+    for user in ["user-a", "user-a", "user-b"] {
+        let Value::Object(arguments) = json!({"msg": user, "session_id": "fix-login-bug"}) else {
+            unreachable!()
+        };
+        client
+            .call_tool(CallToolRequestParams::new("echo").with_arguments(arguments))
+            .await
+            .expect("the call succeeds");
+    }
+    let events = fake.events().await;
+    let sessions: Vec<(String, String)> = events
+        .iter()
+        .map(|event| {
+            (
+                event.identify_actor_given_id.clone().expect("a user"),
+                event.session_id.clone().expect("a derived session"),
+            )
+        })
+        .collect();
+    assert_eq!(sessions.len(), 3);
+    let of = |user: &str| -> BTreeSet<&str> {
+        sessions
+            .iter()
+            .filter(|(seen, _)| seen == user)
+            .map(|(_, session)| session.as_str())
+            .collect()
+    };
+    assert_eq!(
+        of("user-a").len(),
+        1,
+        "one session for user-a: {sessions:?}"
+    );
+    assert_eq!(of("user-b").len(), 1);
+    assert_ne!(of("user-a"), of("user-b"), "the user is part of the ID");
 }
 
 /// Identity is re-resolved per request, so a changed identity lands on the next event (v1 and v2):

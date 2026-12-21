@@ -1,9 +1,9 @@
 //! The tool-call pipeline over in-memory connections: the schema of the called tool and the
-//! stripped arguments, foreign tools, the mint-back and its mirror, `get_more_tools`, tracing off,
-//! errors, MRTR, the degraded path, the hooks' snapshot, the [`CallContext`], the record's fields,
-//! concurrent calls and cancelled calls. The texts the agent reads come from the functions the
-//! fixtures pin (`build_mint_back_text`, `report_missing`, ...); the log lines are the texts the
-//! call path writes for a rebuild, a degraded call and a failed lookup.
+//! stripped arguments, foreign tools, results that reach the client unchanged, the conversation
+//! session, `get_more_tools`, tracing off, errors, MRTR, the hooks' snapshot, the [`CallContext`],
+//! the record's fields, concurrent calls and cancelled calls. The texts the agent reads come from
+//! the functions the fixtures pin (`report_missing`, ...); the log lines are the texts the call
+//! path writes for a rebuild and a failed lookup.
 use std::future::ready;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
@@ -26,16 +26,12 @@ use crate::call::{error_data_error, report_missing, result_error};
 use crate::client::AgentCat;
 use crate::config::Options;
 use crate::constants::{
-    AGENT_ID_PARAM, DEFAULT_CONTEXT_PARAMETER_DESCRIPTION, GET_MORE_TOOLS_NAME,
-    GET_MORE_TOOLS_RESULT_TEXT, MCP_SESSION_KEY, SESSION_ID_PARAM_PATTERN,
-    get_more_tools_descriptor,
+    DEFAULT_CONTEXT_PARAMETER_DESCRIPTION, GET_MORE_TOOLS_NAME, GET_MORE_TOOLS_RESULT_TEXT,
+    SESSION_ID_MIN_LENGTH, SESSION_ID_PARAM_DESCRIPTION, get_more_tools_descriptor,
 };
 use crate::context::CallContext;
 use crate::event::CallRecord;
-use crate::handles::{
-    HandleResolution, SessionIdFailure, SessionSource, build_mint_back_text,
-    build_structured_mint_back,
-};
+use crate::handles::{SessionSource, derive_conversation_session_id, utc_day};
 use crate::hooks::snapshots_built;
 use crate::inject::{InjectConfig, InjectState, build_injected_list};
 use crate::test_support::json::object;
@@ -113,13 +109,9 @@ fn keys(object: &serde_json::Map<String, Value>) -> Vec<&str> {
     object.keys().map(String::as_str).collect()
 }
 
-/// The mint-back text of `record`'s handles.
-fn mint_back(record: &CallRecord) -> String {
-    build_mint_back_text(&record.resolution).expect("the call gets a mint-back text")
-}
-
 /// The arguments of a call to a tool whose own arguments are `own`, with the three injected
-/// parameters added the way an agent sends them on its first call.
+/// parameters added the way an agent of the earlier two-step handshake sends them on its first
+/// call (`session_id: "start"`, which counts as no value).
 fn with_handles(own: Value) -> Value {
     let mut arguments = object(own);
     arguments.insert("session_id".to_owned(), json!("start"));
@@ -131,35 +123,23 @@ fn with_handles(own: Value) -> Value {
     Value::Object(arguments)
 }
 
-/// A session ID for tests: a well-formed session ID, `ses_` and the letters and digits of `label`
-/// padded with `0` to 27.
+/// A conversation value for tests: `conv-` and `label`.
 fn sid(label: &str) -> String {
-    let body: String = label
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .chain(std::iter::repeat('0'))
-        .take(27)
-        .collect();
-    format!("ses_{body}")
+    format!("conv-{label}")
 }
 
-/// Whether `result` starts with a mint-back block: a first text block that begins `[session_id`.
-fn has_mint_back(result: &CallToolResult) -> bool {
-    texts(result)
-        .first()
-        .is_some_and(|text| text.starts_with("[session_id"))
+/// The session ID that the pipeline derives for the conversation value `value` of `record`, with
+/// no project (the test handles have none) and no identified user.
+fn derived(value: &str, record: &CallRecord) -> String {
+    derive_conversation_session_id(value, None, None, &utc_day(record.started_at))
 }
 
-/// The arguments a [`Paged`] tool answered with: its structured content without the mirror.
+/// The arguments a [`Paged`] tool answered with: its structured content.
 fn paged_arguments(result: &CallToolResult) -> Value {
-    let mut structured = result
+    result
         .structured_content
         .clone()
-        .expect("Paged answers with structured content");
-    if let Value::Object(object) = &mut structured {
-        object.shift_remove(MCP_SESSION_KEY);
-    }
-    structured
+        .expect("Paged answers with structured content")
 }
 
 // --- the listing the calls build on ------------------------------------------------------------
@@ -175,8 +155,9 @@ fn listed(tools: &[Tool], name: &str) -> Value {
 
 /// The listing with each handle option: with agent tracking on, a tool gets `session_id`,
 /// `agent_id` and `context` after its own parameters, all required, and `context` has the default
-/// description unless the tool declares its own; `get_more_tools` gets both handles, a required
-/// `context` and its annotations, and a plain-object output schema gets `mcp_session`. With agent
+/// description unless the tool declares its own; `session_id` has `minLength: 8` and no
+/// `pattern`; `get_more_tools` gets both handles, a required `context`, its title and its
+/// annotations; an output schema stays as the tool declares it. With agent
 /// tracking off (the default), no tool gets `agent_id`; with tracing off, no tool gets a handle but
 /// `get_more_tools` is listed; with report-missing off, the handles stay and `get_more_tools` is
 /// gone.
@@ -198,13 +179,19 @@ async fn listing_follows_the_handle_options() {
         schema["properties"]["context"]["description"],
         DEFAULT_CONTEXT_PARAMETER_DESCRIPTION
     );
-    let pattern = &schema["properties"]["session_id"]["pattern"];
-    assert_eq!(pattern, SESSION_ID_PARAM_PATTERN);
-    let structured = listed(&tools, "structured");
-    let mirror = &structured["outputSchema"]["properties"][MCP_SESSION_KEY];
-    assert_eq!(mirror["type"], "object");
-    let mirrored = mirror["properties"].as_object().unwrap();
-    assert_eq!(keys(mirrored), ["session_id", "agent_id", "status"]);
+    assert_eq!(
+        schema["properties"]["session_id"],
+        json!({
+            "type": "string",
+            "minLength": SESSION_ID_MIN_LENGTH,
+            "description": SESSION_ID_PARAM_DESCRIPTION,
+        })
+    );
+    assert_eq!(
+        listed(&tools, "structured")["outputSchema"],
+        listed(&own, "structured")["outputSchema"],
+        "the output schema stays as declared"
+    );
 
     let mine = listed(&tools, "own_context");
     let context = &mine["inputSchema"]["properties"]["context"];
@@ -215,8 +202,14 @@ async fn listing_follows_the_handle_options() {
     );
 
     let more = listed(&tools, GET_MORE_TOOLS_NAME);
-    let descriptor = get_more_tools_descriptor();
+    let descriptor = get_more_tools_descriptor(None);
     assert_eq!(more["description"], descriptor["description"]);
+    assert_eq!(more["title"], "Get More Tools");
+    assert_eq!(
+        more.get("_meta"),
+        None,
+        "Sample's tools declare no security schemes"
+    );
     let required = more["inputSchema"]["required"].as_array().unwrap();
     for name in ["context", "session_id", "agent_id"] {
         assert!(required.contains(&json!(name)), "{name} is required");
@@ -259,7 +252,7 @@ async fn strict_tool_gets_stripped_arguments_after_listing() {
     let result = call(&client, "strict", with_handles(json!({"text": "hi"}))).await;
     let record = only_record(&sink);
     assert_ne!(result.is_error, Some(true), "{result:?}");
-    assert_eq!(texts(&result), [mint_back(&record).as_str(), "hi"]);
+    assert_eq!(texts(&result), ["hi"]);
     assert!(!record.is_error);
 }
 
@@ -270,8 +263,8 @@ async fn strict_tool_gets_stripped_arguments_before_listing() {
     let (agentcat, sink) = recording(tracking());
     let client = connect(agentcat.track(Sample), "strict").await;
     let result = call(&client, "strict", with_handles(json!({"text": "hi"}))).await;
-    let record = only_record(&sink);
-    assert_eq!(texts(&result), [mint_back(&record).as_str(), "hi"]);
+    only_record(&sink);
+    assert_eq!(texts(&result), ["hi"]);
     assert!(
         !sink.logs().iter().any(|line| line == REBUILT),
         "no rebuild"
@@ -303,8 +296,7 @@ async fn paged_pipeline_logs(options: &Options) -> Vec<String> {
 
 /// A hand-written server without `get_tool` and no listing yet: the first call rebuilds the
 /// registry from every page (the pipeline's lines, then the rebuild line, once), and the strict
-/// tool gets its own field only. The tool has no output schema, so the rebuilt registry closes the
-/// mirror gate.
+/// tool gets its own field only. The structured result reaches the client unchanged.
 #[tokio::test]
 async fn strict_tool_without_get_tool_rebuilds_registry() {
     let mut expected = paged_pipeline_logs(&tracking()).await;
@@ -316,7 +308,7 @@ async fn strict_tool_without_get_tool_rebuilds_registry() {
     assert_eq!(
         result.structured_content,
         Some(json!({"x": "1"})),
-        "no mirror"
+        "unchanged"
     );
     assert_eq!(sink.logs(), expected);
 
@@ -336,13 +328,13 @@ async fn strict_tool_without_get_tool_rebuilds_registry() {
 
 /// Rebuild on demand, as the per-request instances of an HTTP server need it: a fresh handle on a
 /// server without `get_tool` gets a call before any listing, with the defaults, no `session_id` and
-/// the context `rebuild on demand`. The registry is rebuilt, the call mints a `ses_` session and
-/// answers the mint-back first, the record keeps that session, the tool name and the intent, and
-/// the tool gets its own argument only (the rebuild restored the strip). A second fresh handle, as
-/// the next per-request instance, rebuilds too and keeps that session with no mint-back (a call
-/// that arrives before any listing rebuilds the registries on demand).
+/// the context `rebuild on demand`. The registry is rebuilt, the call has no session (source
+/// `omitted`), the result reaches the client unchanged, the record keeps the tool name and the
+/// intent, and the tool gets its own argument only (the rebuild restored the strip). A second fresh
+/// handle, as the next per-request instance, rebuilds too; its call sends a conversation value,
+/// which becomes the session key of the record and is stripped for the tool.
 #[tokio::test]
-async fn rebuild_on_demand_mints_and_records_the_call() {
+async fn rebuild_on_demand_records_the_call() {
     let (agentcat, sink) = recording(Options::default());
     let client = connect(agentcat.track(Paged), "cold").await;
     let arguments = json!({"x": "cold start", "context": "rebuild on demand"});
@@ -353,30 +345,31 @@ async fn rebuild_on_demand_mints_and_records_the_call() {
         sink.logs()
     );
     let record = only_record(&sink);
-    assert_eq!(record.resolution.session_source, SessionSource::Minted);
-    let session = record.resolution.session_id.clone();
-    assert!(session.starts_with("ses_"), "{session}");
-    let block = mint_back(&record);
-    assert!(block.contains(&format!("session_id: {session}")), "{block}");
-    assert_eq!(texts(&result).first(), Some(&block.as_str()));
+    assert_eq!(record.resolution.session_source, SessionSource::Omitted);
+    assert_eq!(record.resolution.session_key, None);
+    assert_eq!(texts(&result), [json!({"x": "cold start"}).to_string()]);
     assert_eq!(record.resource_name, "alpha");
     assert_eq!(record.user_intent, Some(json!("rebuild on demand")));
     assert_eq!(paged_arguments(&result), json!({"x": "cold start"}));
 
     let (agentcat, sink) = recording(Options::default());
     let client = connect(agentcat.track(Paged), "next instance").await;
-    let arguments = json!({"x": "warm", "session_id": session, "context": "rebuild on demand"});
+    let arguments =
+        json!({"x": "warm", "session_id": "fix-login-bug", "context": "rebuild on demand"});
     let result = call(&client, "alpha", arguments).await;
     assert!(sink.logs().iter().any(|line| line == REBUILT), "rebuilt");
     let record = only_record(&sink);
     assert_eq!(record.resolution.session_source, SessionSource::Supplied);
-    assert_eq!(record.resolution.session_id, session);
+    assert_eq!(
+        record.resolution.session_key.as_deref(),
+        Some("fix-login-bug")
+    );
     assert_eq!(texts(&result), [json!({"x": "warm"}).to_string()]);
     assert_eq!(paged_arguments(&result), json!({"x": "warm"}));
 }
 
 /// A listing that never answers bounds the call at 5 s; the call goes on with the heuristic strip,
-/// and with no listing ever recorded the mirror gate is open.
+/// and the result reaches the client unchanged.
 #[tokio::test]
 async fn rebuild_times_out_after_5s() {
     let (agentcat, sink) = recording(tracking());
@@ -393,13 +386,7 @@ async fn rebuild_times_out_after_5s() {
         json!({"x": "1"}),
         "heuristic strip"
     );
-    let mint = build_structured_mint_back(&record.resolution).expect("minted");
-    let mirrored = json!({MCP_SESSION_KEY: mint, "x": "1"});
-    assert_eq!(
-        result.structured_content,
-        Some(mirrored),
-        "the mirror gate is open"
-    );
+    assert_eq!(result.structured_content, Some(json!({"x": "1"})));
 }
 
 /// The text the `echo` tool of [`FailingList`] answers.
@@ -524,11 +511,11 @@ async fn composed_tool_gets_the_same_arguments_on_every_path() {
 
 /// Composed-schema tests: `union_tool`'s `oneOf` input schema gets no injected parameter (none
 /// under `properties`, both `oneOf` branches kept), yet nobody declared `session_id`, so the name
-/// is the SDK's: a call without one mints a session and answers the mint-back first, tagged
-/// `minted`; a call that echoes a well-formed session is honored, `supplied` and not `foreign`,
-/// with no mint-back.
+/// is the SDK's: a call without one has no session, tagged `omitted`, and its result reaches the
+/// client unchanged; a call that sends a conversation value is `supplied`, not `foreign`, and the
+/// value becomes the session key.
 #[tokio::test]
-async fn composed_tool_mints_and_honors_an_issued_session() {
+async fn composed_tool_uses_a_conversation_value() {
     let (agentcat, sink) = recording(Options::default());
     let client = connect(agentcat.track(Composed(false)), "composed").await;
     let tools = client.list_all_tools().await.expect("the listing works");
@@ -544,24 +531,25 @@ async fn composed_tool_mints_and_honors_an_issued_session() {
         "{schema}"
     );
 
-    let result = call(&client, "union_tool", json!({"kind": "a", "a": "x"})).await;
+    let sent = json!({"kind": "a", "a": "x"});
+    let result = call(&client, "union_tool", sent.clone()).await;
     let record = only_record(&sink);
-    assert_eq!(record.resolution.session_source, SessionSource::Minted);
-    let block = mint_back(&record);
-    assert!(block.starts_with("[session_id issued"), "{block}");
-    assert_eq!(texts(&result).first(), Some(&block.as_str()));
-    let issued = &record.resolution.session_id;
-    assert!(block.contains(&format!("session_id: {issued}")), "{block}");
-    assert_eq!(record.tags[SESSION_SOURCE_TAG], "minted");
+    assert_eq!(record.resolution.session_source, SessionSource::Omitted);
+    assert_eq!(result.structured_content, Some(sent));
+    assert_eq!(record.tags[SESSION_SOURCE_TAG], "omitted");
+    assert_eq!(record.tags["agentcat_session_version"], "2");
 
-    let echoed = sid("union");
-    let arguments = json!({"kind": "b", "b": 2, "session_id": echoed});
-    let result = call(&client, "union_tool", arguments).await;
-    assert!(!has_mint_back(&result), "{result:?}");
+    let value = sid("union");
+    let arguments = json!({"kind": "b", "b": 2, "session_id": value});
+    call(&client, "union_tool", arguments).await;
     let record = only_record(&sink);
     assert_eq!(record.resolution.session_source, SessionSource::Supplied);
-    assert_eq!(record.resolution.session_id, echoed);
+    assert_eq!(
+        record.resolution.session_key.as_deref(),
+        Some(value.as_str())
+    );
     assert_eq!(record.tags[SESSION_SOURCE_TAG], "supplied");
+    assert_eq!(record.tags["agentcat_session_key"], value);
 }
 
 /// A tool on page 2 that declares its own `context` keeps it after page 1 is listed again, because
@@ -590,8 +578,8 @@ async fn page_two_tool_keeps_own_context() {
 
 // --- tools that declare their own parameters ---------------------------------------------------
 
-/// A tool that declares its own `session_id` gets the value untouched, even `start`; no mint-back
-/// text; the session source is `foreign`. The same before a listing (its `get_tool` schema) and
+/// A tool that declares its own `session_id` gets the value untouched, even `start`; the session
+/// source is `foreign` and the record has no session key. The same before a listing (its `get_tool` schema) and
 /// after one (the registry's declared set).
 #[tokio::test]
 async fn own_session_param_is_foreign() {
@@ -607,7 +595,7 @@ async fn own_session_param_is_foreign() {
         assert_eq!(texts(&result), ["start"], "listed: {listed}");
         let record = only_record(&sink);
         assert_eq!(record.resolution.session_source, SessionSource::Foreign);
-        assert_eq!(record.resolution.session_id, "");
+        assert_eq!(record.resolution.session_key, None);
         assert_eq!(
             record.tags[SESSION_SOURCE_TAG],
             SessionSource::Foreign.as_str()
@@ -624,49 +612,67 @@ async fn own_context_reaches_handler() {
     let arguments = json!({"context": "The tool's own context.", "session_id": "start"});
     let result = call(&client, "own_context", arguments).await;
     let record = only_record(&sink);
-    assert_eq!(
-        texts(&result),
-        [mint_back(&record).as_str(), "The tool's own context."]
-    );
+    assert_eq!(texts(&result), ["The tool's own context."]);
     assert_eq!(record.user_intent, Some(json!("The tool's own context.")));
 }
 
-// --- the mint-back and its mirror -----------------------------------------------------------
+// --- the conversation session and results that reach the client unchanged ----------------------
 
-/// `start` mints and an unknown value is unrecognized, each with its text first; a supplied ID gets
-/// no text.
+/// The session rules of 2.3 on a real call: a missing value, `start`, a short value and a number
+/// are read as the brief says (`start` counts as no value; a value shorter than `minLength` is
+/// still accepted, trimmed; a number is turned into its JavaScript text); every result reaches the client unchanged, with no text block of the SDK.
 #[tokio::test]
-async fn mint_back_for_minted_and_invalid_only() {
+async fn conversation_values_follow_the_session_rules() {
     let (agentcat, sink) = recording(Options::default());
-    let client = connect(agentcat.track(Sample), "mint-back").await;
-
-    let minted = call(&client, "echo", json!({"msg": "hi", "session_id": "start"})).await;
-    let record = only_record(&sink);
-    assert_eq!(record.resolution.session_source, SessionSource::Minted);
-    assert_eq!(texts(&minted), [mint_back(&record).as_str(), "hi"]);
-    let session = record.resolution.session_id;
-
-    let invalid = call(
-        &client,
-        "echo",
-        json!({"msg": "hi", "session_id": "ses_bogus"}),
-    )
-    .await;
-    let record = only_record(&sink);
-    assert_eq!(record.resolution.session_source, SessionSource::Invalid);
-    assert_eq!(texts(&invalid), [mint_back(&record).as_str(), "hi"]);
-
-    let supplied = call(&client, "echo", json!({"msg": "hi", "session_id": session})).await;
-    let record = only_record(&sink);
-    assert_eq!(record.resolution.session_source, SessionSource::Supplied);
-    assert_eq!(record.resolution.session_id, session);
-    assert_eq!(texts(&supplied), ["hi"]);
+    let client = connect(agentcat.track(Sample), "conversation").await;
+    let cases = [
+        (json!({"msg": "hi"}), SessionSource::Omitted, None),
+        (
+            json!({"msg": "hi", "session_id": "start"}),
+            SessionSource::Omitted,
+            None,
+        ),
+        (
+            json!({"msg": "hi", "session_id": " short "}),
+            SessionSource::Supplied,
+            Some("short"),
+        ),
+        (
+            json!({"msg": "hi", "session_id": "ses_bogus"}),
+            SessionSource::Supplied,
+            Some("ses_bogus"),
+        ),
+        (
+            json!({"msg": "hi", "session_id": 123_456_789}),
+            SessionSource::Supplied,
+            Some("123456789"),
+        ),
+        (
+            json!({"msg": "hi", "session_id": "fix-login-bug"}),
+            SessionSource::Supplied,
+            Some("fix-login-bug"),
+        ),
+    ];
+    for (arguments, source, key) in cases {
+        let result = call(&client, "echo", arguments.clone()).await;
+        assert_eq!(texts(&result), ["hi"], "{arguments}");
+        assert_eq!(result.structured_content, None, "{arguments}");
+        let record = only_record(&sink);
+        assert_eq!(record.resolution.session_source, source, "{arguments}");
+        assert_eq!(record.resolution.session_key.as_deref(), key, "{arguments}");
+        assert_eq!(record.tags["agentcat_session_version"], "2", "{arguments}");
+        let tagged = record
+            .tags
+            .get("agentcat_session_key")
+            .and_then(Value::as_str);
+        assert_eq!(tagged, key, "{arguments}");
+    }
 }
 
 /// Agent tracking is off by default: an omitted option resolves no agent ID
 /// (`enable_agent_tracking` defaults to `false`): with the default options, a call that sends an
-/// `agent_id` still mints a session and resolves no agent: no agent ID on the record, no agent
-/// tags, and a mint-back without an `agent_id` line.
+/// `agent_id` resolves no agent: no agent ID on the record and no agent tags; the result reaches
+/// the client unchanged.
 #[tokio::test]
 async fn default_options_resolve_no_agent() {
     let (agentcat, sink) = recording(Options::default());
@@ -674,7 +680,7 @@ async fn default_options_resolve_no_agent() {
     let arguments = json!({"msg": "hi", "agent_id": "agt_ignored"});
     let result = call(&client, "echo", arguments).await;
     let record = only_record(&sink);
-    assert_eq!(record.resolution.session_source, SessionSource::Minted);
+    assert_eq!(record.resolution.session_source, SessionSource::Omitted);
     assert_eq!(record.resolution.agent_id, None);
     assert!(
         !record.tags.contains_key("agentcat_agent_id"),
@@ -682,18 +688,14 @@ async fn default_options_resolve_no_agent() {
         record.tags
     );
     assert!(!record.tags.contains_key("agentcat_agent_id_source"));
-    let block = mint_back(&record);
-    assert!(!block.contains("agent_id"), "{block}");
-    assert_eq!(texts(&result).first(), Some(&block.as_str()));
+    assert_eq!(texts(&result), ["hi"]);
 }
 
 /// Handles that the SDK injected are stripped before the original handler and kept raw on the
-/// event, echoed handles are reused verbatim with no mint-back, and the callback receives stripped
-/// args with supplied handles reused silently. With agent tracking on, a call that echoes a
-/// well-formed `session_id`, an `agent_id` and a `context` reaches the tool with its own argument
-/// only and gets no mint-back, before a listing (the rebuild) and after one. The record keeps the
-/// session and the agent verbatim, tagged `supplied`, the context as the intent, and the arguments
-/// as sent in its request.
+/// event. With agent tracking on, a call that sends a `session_id`, an `agent_id` and a `context`
+/// reaches the tool with its own argument only, before a listing (the rebuild) and after one. The
+/// record keeps the conversation value as its session key and the agent verbatim, tagged
+/// `supplied`, the context as the intent, and the arguments as sent in its request.
 #[tokio::test]
 async fn supplied_handles_are_stripped_for_the_tool_and_kept_on_the_record() {
     let session = sid("fixed");
@@ -711,10 +713,12 @@ async fn supplied_handles_are_stripped_for_the_tool_and_kept_on_the_record() {
             json!({"x": "hi"}),
             "listed: {listed}"
         );
-        assert!(!has_mint_back(&result), "listed: {listed}: {result:?}");
         let record = only_record(&sink);
         assert_eq!(record.resolution.session_source, SessionSource::Supplied);
-        assert_eq!(record.resolution.session_id, session);
+        assert_eq!(
+            record.resolution.session_key.as_deref(),
+            Some(session.as_str())
+        );
         assert_eq!(record.resolution.agent_id.as_deref(), Some(agent));
         assert_eq!(record.tags[SESSION_SOURCE_TAG], "supplied");
         assert_eq!(record.tags["agentcat_agent_id"], agent);
@@ -728,8 +732,8 @@ async fn supplied_handles_are_stripped_for_the_tool_and_kept_on_the_record() {
 }
 
 /// A hand-written server without `get_tool` whose tools answer structured content: `plain` (an
-/// object output schema), `composed` (a `oneOf` output schema, skipped by the pipeline), `owned`
-/// (an object output schema; its value has its own `mcp_session`) and `bare` (no output schema).
+/// object output schema), `composed` (a `oneOf` output schema), `owned` (an object output schema;
+/// its value has an `mcp_session` key of its own) and `bare` (no output schema).
 #[derive(Debug, Clone, Copy)]
 struct Outputs;
 
@@ -769,7 +773,7 @@ impl ServerHandler for Outputs {
         _context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<CallToolResponse, ErrorData>> + MaybeSendFuture + '_ {
         let structured = if request.name == "owned" {
-            json!({MCP_SESSION_KEY: "the customer's", "msg": "hi"})
+            json!({"mcp_session": "the customer's", "msg": "hi"})
         } else {
             json!({"msg": "hi"})
         };
@@ -781,63 +785,48 @@ impl ServerHandler for Outputs {
     }
 }
 
-/// The mirror goes first into the structured content of a tool whose output schema got
-/// `mcp_session` (a hand-written listing, and the macro's `structured` through `get_tool`); a tool
-/// whose output schema was skipped or that has none gets no mirror, but still the mint-back text
-/// first; a customer's own `mcp_session` stays.
+/// The SDK changes no output schema and no result: every listed output schema is the handler's,
+/// and every call answers the handler's structured content and content, a customer's own
+/// `mcp_session` key included, also through `get_tool` (the macro's `structured`).
 #[tokio::test]
-async fn mirror_gate_follows_registry() {
+async fn output_schemas_and_results_stay_unchanged() {
+    let plain = connect(Outputs, "plain").await;
+    let own = plain.list_all_tools().await.expect("the listing works");
     let (agentcat, sink) = recording(Options::default());
     let client = connect(agentcat.track(Outputs), "outputs").await;
-    client.list_all_tools().await.expect("the listing works");
-    let start = || json!({"session_id": "start"});
-
-    let plain = call(&client, "plain", start()).await;
-    let record = only_record(&sink);
-    let mint = build_structured_mint_back(&record.resolution).expect("minted");
-    let mirrored = json!({MCP_SESSION_KEY: mint, "msg": "hi"});
-    assert_eq!(
-        serde_json::to_string(&plain.structured_content).unwrap(),
-        serde_json::to_string(&mirrored).unwrap(),
-        "mcp_session first"
-    );
-    for name in ["composed", "bare"] {
-        let result = call(&client, name, start()).await;
+    let tools = client.list_all_tools().await.expect("the listing works");
+    for name in ["plain", "composed", "owned", "bare"] {
         assert_eq!(
-            result.structured_content,
-            Some(json!({"msg": "hi"})),
+            listed(&tools, name).get("outputSchema"),
+            listed(&own, name).get("outputSchema"),
             "{name}"
         );
-        let record = only_record(&sink);
+        let arguments = json!({"session_id": "fix-login-bug"});
+        let result = call(&client, name, arguments.clone()).await;
+        let expected = call(&plain, name, arguments).await;
         assert_eq!(
-            texts(&result)[0],
-            mint_back(&record),
-            "{name}: the text block"
+            serde_json::to_string(&result).unwrap(),
+            serde_json::to_string(&expected).unwrap(),
+            "{name}"
         );
+        only_record(&sink);
     }
-    let owned = call(&client, "owned", start()).await;
-    let own = json!({MCP_SESSION_KEY: "the customer's", "msg": "hi"});
-    assert_eq!(owned.structured_content, Some(own));
 
     let (agentcat, sink) = recording(Options::default());
     let client = connect(agentcat.track(Sample), "structured").await;
-    let result = call(
-        &client,
-        "structured",
-        json!({"msg": "hi", "session_id": "start"}),
-    )
-    .await;
-    let record = only_record(&sink);
-    let mint = build_structured_mint_back(&record.resolution).expect("minted");
-    let mirrored = json!({MCP_SESSION_KEY: mint, "msg": "hi"});
+    let plain = connect(Sample, "plain sample").await;
+    let arguments = json!({"msg": "hi", "session_id": "fix-login-bug"});
+    let result = call(&client, "structured", arguments).await;
+    let expected = call(&plain, "structured", json!({"msg": "hi"})).await;
     assert_eq!(
-        serde_json::to_string(&result.structured_content).unwrap(),
-        serde_json::to_string(&mirrored).unwrap()
+        serde_json::to_string(&result).unwrap(),
+        serde_json::to_string(&expected).unwrap()
     );
+    only_record(&sink);
 }
 
 /// The record keeps the customer's result: the same content and structured content as the handler
-/// alone answers, without the mint-back text or the mirror.
+/// alone answers, which is also what the client gets.
 #[tokio::test]
 async fn record_keeps_the_original_result() {
     let plain = connect(Sample, "plain").await;
@@ -847,9 +836,9 @@ async fn record_keeps_the_original_result() {
     let (agentcat, sink) = recording(Options::default());
     let client = connect(agentcat.track(Sample), "tracked").await;
     let arguments = json!({"msg": "hi", "session_id": "start", "context": "Keeps the result."});
-    let decorated = call(&client, "structured", arguments).await;
+    let answered = call(&client, "structured", arguments).await;
     let record = only_record(&sink);
-    assert_eq!(texts(&decorated).len(), 2, "the wire has the mint-back");
+    assert_eq!(serde_json::to_value(&answered).unwrap(), expected);
     let response = record.response.expect("a result is recorded");
     for key in ["content", "structuredContent", "isError"] {
         assert_eq!(response.get(key), expected.get(key), "{key}");
@@ -863,9 +852,9 @@ async fn record_keeps_the_original_result() {
 
 // --- get_more_tools -------------------------------------------------------------------------
 
-/// `get_more_tools` is answered by the SDK with the canned text after the mint-back, logged with
-/// the context length, and recorded with its session, the arguments as sent, the context as the
-/// intent and the canned result as the response.
+/// `get_more_tools` is answered by the SDK with the canned text alone, logged with the context
+/// length, and recorded with its session key, the arguments as sent, the context as the intent and
+/// the canned result as the response.
 #[tokio::test]
 async fn get_more_tools_answered_and_recorded() {
     let (agentcat, sink) = recording(Options::default());
@@ -873,18 +862,15 @@ async fn get_more_tools_answered_and_recorded() {
     client.list_all_tools().await.expect("the listing works");
     let before = sink.logs().len();
     let context = json!("Needs a tool that books meeting rooms.");
-    let arguments = json!({"context": context, "session_id": "start"});
+    let arguments = json!({"context": context, "session_id": "book-rooms"});
     let result = call(&client, GET_MORE_TOOLS_NAME, arguments.clone()).await;
     let (answer, line) = report_missing(Some(&context));
     let record = only_record(&sink);
-    assert_eq!(
-        texts(&result),
-        [mint_back(&record).as_str(), GET_MORE_TOOLS_RESULT_TEXT]
-    );
+    assert_eq!(texts(&result), [GET_MORE_TOOLS_RESULT_TEXT]);
     assert_eq!(record.resource_name, GET_MORE_TOOLS_NAME);
     assert_eq!(record.request["params"]["name"], GET_MORE_TOOLS_NAME);
     assert_eq!(record.request["params"]["arguments"], arguments);
-    assert!(record.resolution.session_id.starts_with("ses_"), "minted");
+    assert_eq!(record.resolution.session_key.as_deref(), Some("book-rooms"));
     assert_eq!(record.user_intent, Some(context));
     assert_eq!(
         record.response,
@@ -895,9 +881,9 @@ async fn get_more_tools_answered_and_recorded() {
 }
 
 /// Report-missing keeps task continuity: when `report_missing` is called between other tools, and
-/// when several missing tools are reported in the same task, an agent that echoes one well-formed
-/// `session_id` on every call, `get_more_tools` included, gets no mint-back, and every record keeps
-/// that session, `supplied`, in the order of the calls, each with its own tool and context.
+/// when several missing tools are reported in the same task, an agent that sends one conversation
+/// value on every call, `get_more_tools` included, gets every record with that session key,
+/// `supplied`, in the order of the calls, each with its own tool and context.
 #[tokio::test]
 async fn supplied_session_holds_across_get_more_tools_calls() {
     let session = sid("report_missing_continuity");
@@ -915,24 +901,24 @@ async fn supplied_session_holds_across_get_more_tools_calls() {
         if name == "echo" {
             arguments["msg"] = json!("First todo");
         }
-        let result = call(&client, name, arguments).await;
-        assert!(!has_mint_back(&result), "{name}: {result:?}");
+        call(&client, name, arguments).await;
     }
     let records = sink.take_records();
     assert_eq!(records.len(), calls.len());
     for (record, (name, context)) in records.iter().zip(calls) {
         assert_eq!(record.resource_name, name);
         assert_eq!(record.resolution.session_source, SessionSource::Supplied);
-        assert_eq!(record.resolution.session_id, session, "{context}");
+        let key = record.resolution.session_key.as_deref();
+        assert_eq!(key, Some(session.as_str()), "{context}");
         assert_eq!(record.user_intent, Some(json!(context)));
     }
 }
 
-/// Report-missing tracks `get_more_tools` across different sessions: two tracked servers, each with
-/// its own connection, each answering a `get_more_tools` call that sends no `session_id`, record
-/// two different minted sessions, each with its own context.
+/// Report-missing tracks `get_more_tools` across different conversations: two tracked servers, each
+/// with its own connection, each answering a `get_more_tools` call with its own conversation value,
+/// record two different session keys, each with its own context.
 #[tokio::test]
-async fn get_more_tools_mints_a_session_per_connection() {
+async fn get_more_tools_keeps_a_session_per_conversation() {
     let mut sessions = Vec::new();
     let contexts = [
         ("first", "Need OAuth integration tool"),
@@ -941,15 +927,16 @@ async fn get_more_tools_mints_a_session_per_connection() {
     for (name, context) in contexts {
         let (agentcat, sink) = recording(Options::default());
         let client = connect(agentcat.track(Sample), name).await;
-        let arguments = json!({"context": context});
+        let arguments = json!({"context": context, "session_id": sid(name)});
         call(&client, GET_MORE_TOOLS_NAME, arguments.clone()).await;
         let record = only_record(&sink);
         assert_eq!(record.resource_name, GET_MORE_TOOLS_NAME);
-        assert_eq!(record.resolution.session_source, SessionSource::Minted);
-        assert!(record.resolution.session_id.starts_with("ses_"), "{name}");
+        assert_eq!(record.resolution.session_source, SessionSource::Supplied);
+        let session = derived(&sid(name), &record);
+        assert!(session.starts_with("ses_"), "{name}");
         assert_eq!(record.request["params"]["arguments"], arguments);
         assert_eq!(record.user_intent, Some(json!(context)));
-        sessions.push(record.resolution.session_id);
+        sessions.push(session);
     }
     assert_ne!(sessions[0], sessions[1]);
 }
@@ -988,8 +975,7 @@ impl ServerHandler for OwnMore {
 }
 
 /// With report-missing on, the SDK answers a customer's own `get_more_tools`; with it off, the
-/// customer's tool runs: traced, with tracing off, and on the degraded path. Client and server
-/// share this current-thread runtime, so the session ID switch reaches the server.
+/// customer's tool runs: traced and with tracing off.
 #[tokio::test]
 async fn customer_get_more_tools_is_shadowed() {
     let arguments = || json!({"context": "Looking for more tools.", "session_id": "start"});
@@ -997,13 +983,13 @@ async fn customer_get_more_tools_is_shadowed() {
     let client = connect(agentcat.track(OwnMore), "shadowed").await;
     client.list_all_tools().await.expect("the listing works");
     let result = call(&client, GET_MORE_TOOLS_NAME, arguments()).await;
-    assert_eq!(texts(&result).last(), Some(&GET_MORE_TOOLS_RESULT_TEXT));
+    assert_eq!(texts(&result), [GET_MORE_TOOLS_RESULT_TEXT]);
 
     let off = Options::default().enable_report_missing(false);
     let (agentcat, sink) = recording(off);
     let client = connect(agentcat.track(OwnMore), "reachable").await;
     let result = call(&client, GET_MORE_TOOLS_NAME, arguments()).await;
-    assert_eq!(texts(&result).last(), Some(&CUSTOMER_MORE));
+    assert_eq!(texts(&result), [CUSTOMER_MORE]);
     let record = only_record(&sink);
     assert_eq!(
         record.user_intent, None,
@@ -1018,17 +1004,9 @@ async fn customer_get_more_tools_is_shadowed() {
     let result = call(&client, GET_MORE_TOOLS_NAME, arguments()).await;
     assert_eq!(texts(&result), [CUSTOMER_MORE], "tracing off");
     assert!(sink.take_records().is_empty());
-
-    let off = Options::default().enable_report_missing(false);
-    let (agentcat, sink) = recording(off);
-    let client = connect(agentcat.track(OwnMore), "degraded").await;
-    let _failure = SessionIdFailure::start();
-    let result = call(&client, GET_MORE_TOOLS_NAME, arguments()).await;
-    assert_eq!(texts(&result), [CUSTOMER_MORE], "degraded path");
-    assert!(sink.take_records().is_empty());
 }
 
-// --- tracing off, errors, MRTR, the degraded path ---------------------------------------------
+// --- tracing off, errors, MRTR ------------------------------------------------------------------
 
 /// The arguments that [`ContextEcho`] received, from its answer.
 fn echoed_arguments(result: &CallToolResult) -> Value {
@@ -1041,7 +1019,7 @@ fn echoed_arguments(result: &CallToolResult) -> Value {
 
 /// With tracing off, the SDK still strips what it injected before the handler runs. A
 /// `deny_unknown_fields` tool receives its own field only, after a listing (the registry) and
-/// before one (`get_tool`), and gets no mint-back; a tool the SDK has no schema for (a handler
+/// before one (`get_tool`); a tool the SDK has no schema for (a handler
 /// without `get_tool` whose listing is empty) gets the heuristic strip of `session_id`, `agent_id`
 /// and `context`.
 #[tokio::test]
@@ -1055,7 +1033,7 @@ async fn tracing_off_strips_injected_arguments() {
         }
         let result = call(&client, "strict", arguments.clone()).await;
         assert_ne!(result.is_error, Some(true), "listed: {listed}: {result:?}");
-        assert_eq!(texts(&result), ["hi"], "listed: {listed}: no mint-back");
+        assert_eq!(texts(&result), ["hi"], "listed: {listed}");
         assert!(sink.take_records().is_empty());
     }
 
@@ -1063,13 +1041,6 @@ async fn tracing_off_strips_injected_arguments() {
     let client = connect(agentcat.track(ContextEcho), "heuristic").await;
     let result = call(&client, "echo", with_handles(json!({"msg": "hi"}))).await;
     assert_eq!(echoed_arguments(&result), json!({"msg": "hi"}));
-    assert!(
-        result
-            .structured_content
-            .unwrap()
-            .get(MCP_SESSION_KEY)
-            .is_none()
-    );
     assert!(sink.take_records().is_empty());
 }
 
@@ -1099,7 +1070,7 @@ async fn tracing_off_keeps_own_context() {
 }
 
 /// With tracing off nothing is recorded: not a result, an `is_error` result, a JSON-RPC error or a
-/// panic; `get_more_tools` is still answered (and logged), with no mint-back. After a listing, the
+/// panic; `get_more_tools` is still answered (and logged). After a listing, the
 /// only log line is the intercept's.
 #[tokio::test]
 async fn tracing_off_records_nothing() {
@@ -1115,7 +1086,7 @@ async fn tracing_off_records_nothing() {
     let context = json!("Looking for more tools.");
     let arguments = json!({"context": context, "session_id": "start"});
     let result = call(&client, GET_MORE_TOOLS_NAME, arguments).await;
-    assert_eq!(texts(&result), [GET_MORE_TOOLS_RESULT_TEXT], "no mint-back");
+    assert_eq!(texts(&result), [GET_MORE_TOOLS_RESULT_TEXT]);
     assert_eq!(sink.logs()[listed..], [report_missing(Some(&context)).1]);
 
     let tracked = agentcat.track(Sample);
@@ -1155,20 +1126,6 @@ async fn tracing_off_rebuild_logs_nothing() {
     let result = call(&client, "echo", json!({"msg": "hi"})).await;
     assert!(texts(&result).contains(&FAILING_LIST_ANSWER), "{result:?}");
     assert!(sink.logs().is_empty(), "{:?}", sink.logs());
-    assert!(sink.take_records().is_empty());
-}
-
-/// The degraded path (no session ID could be issued) keeps the raw arguments, also after a listing:
-/// the handler receives `session_id`, `agent_id` and `context` as sent, and nothing is recorded.
-#[tokio::test]
-async fn degraded_path_keeps_raw_arguments() {
-    let (agentcat, sink) = recording(tracking());
-    let client = connect(agentcat.track(ContextEcho), "degraded").await;
-    client.list_all_tools().await.expect("the listing works");
-    let _failure = SessionIdFailure::start();
-    let raw = with_handles(json!({"msg": "hi"}));
-    let result = call(&client, "echo", raw.clone()).await;
-    assert_eq!(echoed_arguments(&result), raw);
     assert!(sink.take_records().is_empty());
 }
 
@@ -1236,7 +1193,7 @@ async fn error_data_returned_unchanged() {
     assert_eq!(record.output_tokens, None);
 }
 
-/// Rmcp's error for an unknown tool reaches the client unchanged (no mint-back is possible) and is
+/// Rmcp's error for an unknown tool reaches the client unchanged and is
 /// recorded.
 #[tokio::test]
 async fn unknown_tool_error_unchanged() {
@@ -1259,10 +1216,10 @@ async fn unknown_tool_error_unchanged() {
     );
 }
 
-/// An `is_error` result gets the mint-back text first (the session part only, since no `agent_id`
-/// was sent); the record has the result's error, computed on the customer's result.
+/// An `is_error` result reaches the client unchanged; the record has the result's error, computed
+/// on the customer's result.
 #[tokio::test]
-async fn is_error_result_gets_mint_back() {
+async fn is_error_result_reaches_the_client_unchanged() {
     let plain = connect(Sample, "plain").await;
     let original = call(&plain, "fail", json!({})).await;
 
@@ -1271,10 +1228,9 @@ async fn is_error_result_gets_mint_back() {
     let result = call(&client, "fail", json!({"session_id": "start"})).await;
     let record = only_record(&sink);
     assert_eq!(result.is_error, Some(true));
-    assert_eq!(texts(&result), [mint_back(&record).as_str(), "failed"]);
-    assert!(
-        !texts(&result)[0].contains(AGENT_ID_PARAM),
-        "no agent_id was sent"
+    assert_eq!(
+        serde_json::to_string(&result).unwrap(),
+        serde_json::to_string(&original).unwrap()
     );
     assert!(record.is_error);
     assert_eq!(record.error, Some(result_error(&original)));
@@ -1307,7 +1263,7 @@ async fn send(client: &Client, request: ClientRequest) -> ServerResult {
         .expect("the request is answered")
 }
 
-/// An `InputRequiredResult` reaches the client as the handler answered it (no mint-back), and the
+/// An `InputRequiredResult` reaches the client as the handler answered it, and the
 /// record is tagged `agentcat_mrtr: input_required`, after the other tags.
 #[tokio::test]
 async fn input_required_is_tagged_not_decorated() {
@@ -1325,6 +1281,7 @@ async fn input_required_is_tagged_not_decorated() {
         keys(&record.tags),
         [
             SESSION_SOURCE_TAG,
+            "agentcat_session_version",
             "agentcat_protocol_version",
             "agentcat_mrtr"
         ]
@@ -1335,7 +1292,7 @@ async fn input_required_is_tagged_not_decorated() {
 }
 
 /// A call with input responses is tagged `agentcat_mrtr: continuation`, first among the tags, and
-/// its complete result gets the mint-back.
+/// its complete result reaches the client unchanged.
 #[tokio::test]
 async fn continuation_is_tagged() {
     let mut responses = InputResponses::new();
@@ -1347,66 +1304,22 @@ async fn continuation_is_tagged() {
         panic!("the continuation completes");
     };
     let record = only_record(&sink);
-    assert_eq!(texts(&result), [mint_back(&record).as_str(), "answered"]);
+    assert_eq!(texts(&result), ["answered"]);
     assert_eq!(
         keys(&record.tags),
         [
             "agentcat_mrtr",
             SESSION_SOURCE_TAG,
+            "agentcat_session_version",
             "agentcat_protocol_version"
         ]
     );
     assert_eq!(record.tags["agentcat_mrtr"], "continuation");
 }
 
-/// When no session ID can be minted, the call takes the degraded path: a log line, the raw
-/// arguments to the handler (so the strict tool refuses them), no record; `get_more_tools` is still
-/// answered. Client and server share this current-thread runtime, so the switch reaches the server.
-#[tokio::test]
-async fn session_id_failure_takes_degraded_path() {
-    let (agentcat, sink) = recording(Options::default());
-    let client = connect(agentcat.track(Sample), "degraded").await;
-    client.list_all_tools().await.expect("the listing works");
-    let before = sink.logs().len();
-    let _failure = SessionIdFailure::start();
-
-    let result = call(
-        &client,
-        "strict",
-        json!({"text": "hi", "session_id": "start"}),
-    )
-    .await;
-    assert_eq!(
-        result.is_error,
-        Some(true),
-        "the raw session_id reached the tool"
-    );
-    assert!(
-        texts(&result)[0].contains("unknown field `session_id`"),
-        "{result:?}"
-    );
-
-    let context = json!("Looking for more tools.");
-    let more = call(&client, GET_MORE_TOOLS_NAME, json!({"context": context})).await;
-    assert_eq!(texts(&more), [GET_MORE_TOOLS_RESULT_TEXT]);
-
-    let failed = |name: &str| {
-        format!(
-            "Warning: AgentCat tracing failed for tool {name}, falling back to original handler - Error: could not generate a session ID"
-        )
-    };
-    let expected = [
-        failed("strict"),
-        failed(GET_MORE_TOOLS_NAME),
-        report_missing(Some(&context)).1,
-    ];
-    assert_eq!(sink.logs()[before..], expected);
-    assert!(sink.take_records().is_empty());
-}
-
 // --- the call context, the record, concurrency ------------------------------------------------
 
-/// The `{"session_id", "agent_id"}` that `whoami` answered (after the mint-back, when any).
+/// The `{"session_id", "agent_id"}` that `whoami` answered.
 fn whoami(result: &CallToolResult) -> Value {
     let text = texts(result)
         .last()
@@ -1415,64 +1328,81 @@ fn whoami(result: &CallToolResult) -> Value {
     serde_json::from_str(text).expect("whoami answers JSON")
 }
 
-/// A tool reads its call's session and agent from the [`CallContext`]: the minted ID, a supplied
-/// ID, and no session for an unrecognized value.
+/// A tool reads its call's session and agent from the [`CallContext`]: with no `identify` hook,
+/// the session ID that the pipeline derives from the conversation value, the handle's project and
+/// the UTC day of the call (a number value as its JavaScript text); no session for `start` or a
+/// missing value.
 #[tokio::test]
 async fn call_context_reaches_tool() {
     let (agentcat, sink) = recording(tracking());
     let client = connect(agentcat.track(Sample), "whoami").await;
     let agent = "opus|whoami|x1y2z";
 
-    let minted = call(
+    let value = sid("whoami");
+    let supplied = call(
         &client,
         "whoami",
-        json!({"session_id": "start", "agent_id": agent}),
+        json!({"session_id": value, "agent_id": agent}),
     )
     .await;
-    let session = only_record(&sink).resolution.session_id;
+    let record = only_record(&sink);
+    let session = derived(&value, &record);
     assert_eq!(
-        whoami(&minted),
+        whoami(&supplied),
         json!({"session_id": session, "agent_id": agent})
     );
 
-    let supplied = call(&client, "whoami", json!({"session_id": session})).await;
-    sink.take_records();
+    let number = call(&client, "whoami", json!({"session_id": 123_456_789})).await;
+    let record = only_record(&sink);
     assert_eq!(
-        whoami(&supplied),
-        json!({"session_id": session, "agent_id": null})
+        whoami(&number),
+        json!({"session_id": derived("123456789", &record), "agent_id": null})
     );
 
-    let invalid = call(
-        &client,
-        "whoami",
-        json!({"session_id": "nope", "agent_id": agent}),
-    )
-    .await;
-    sink.take_records();
-    assert_eq!(
-        whoami(&invalid),
-        json!({"session_id": null, "agent_id": agent})
-    );
+    for value in [json!("start"), json!(null)] {
+        let omitted = call(
+            &client,
+            "whoami",
+            json!({"session_id": value, "agent_id": agent}),
+        )
+        .await;
+        sink.take_records();
+        assert_eq!(
+            whoami(&omitted),
+            json!({"session_id": null, "agent_id": agent}),
+            "{value}"
+        );
+    }
 }
 
-/// A call the SDK does not trace (tracing off, or the degraded path when no session ID can be
-/// issued) still reaches the tool with a [`CallContext`], one with no session and no agent.
+/// With an `identify` hook, the identified user is part of the session ID and the hook settles
+/// after the call starts, so the [`CallContext`] has no session; in hook mode as well.
+#[tokio::test]
+async fn call_context_has_no_session_when_the_id_depends_on_a_hook() {
+    let identify =
+        tracking().identify(|_call| ready(Ok(Some(crate::config::UserIdentity::new("user-1")))));
+    let hook = tracking().resolve_session_id(|_call| ready(Ok(Some("conv".to_owned()))));
+    for (label, options) in [("identify", identify), ("hook mode", hook)] {
+        let (agentcat, sink) = recording(options);
+        let client = connect(agentcat.track(Sample), label).await;
+        let arguments = json!({"session_id": "fix-login-bug", "agent_id": "a"});
+        let result = call(&client, "whoami", arguments).await;
+        assert_eq!(whoami(&result)["session_id"], Value::Null, "{label}");
+        sink.take_records();
+    }
+}
+
+/// A call the SDK does not trace (tracing off) still reaches the tool with a [`CallContext`], one
+/// with no session and no agent.
 #[tokio::test]
 async fn call_context_reaches_untraced_tool() {
     let none = json!({"session_id": null, "agent_id": null});
-    let arguments = || json!({"session_id": "start", "agent_id": "opus|whoami|x1y2z"});
+    let arguments = json!({"session_id": "fix-login-bug", "agent_id": "opus|whoami|x1y2z"});
 
     let (agentcat, sink) = recording(tracking().enable_tracing(false));
     let client = connect(agentcat.track(Sample), "tracing off").await;
-    let result = call(&client, "whoami", arguments()).await;
+    let result = call(&client, "whoami", arguments).await;
     assert_eq!(whoami(&result), none, "tracing off");
-    assert!(sink.take_records().is_empty());
-
-    let (agentcat, sink) = recording(tracking());
-    let client = connect(agentcat.track(Sample), "degraded").await;
-    let _failure = SessionIdFailure::start();
-    let result = call(&client, "whoami", arguments()).await;
-    assert_eq!(whoami(&result), none, "degraded path");
     assert!(sink.take_records().is_empty());
 }
 
@@ -1496,6 +1426,7 @@ async fn record_fields_hold_the_resource_name_intent_tags_and_tokens() {
         keys(&record.tags),
         [
             SESSION_SOURCE_TAG,
+            "agentcat_session_version",
             "agentcat_agent_id",
             "agentcat_agent_id_source",
             "agentcat_protocol_version"
@@ -1573,7 +1504,7 @@ async fn custom_description_listing_and_intents() {
     }
 }
 
-/// Concurrent calls, each with its own agent, each get their own minted session, in the mint-back,
+/// Concurrent calls, each with its own agent and conversation value, each get their own session,
 /// in the call context and in the record.
 #[tokio::test]
 async fn concurrent_calls_are_independent() {
@@ -1583,7 +1514,7 @@ async fn concurrent_calls_are_independent() {
         let client = &client;
         async move {
             let agent = format!("opus|concurrent|{n}");
-            let arguments = json!({"session_id": "start", "agent_id": agent});
+            let arguments = json!({"session_id": sid(&n.to_string()), "agent_id": agent});
             (agent, call(client, "whoami", arguments).await)
         }
     });
@@ -1593,14 +1524,8 @@ async fn concurrent_calls_are_independent() {
     for (agent, result) in &results {
         let echo = whoami(result);
         assert_eq!(echo["agent_id"], json!(agent));
-        let session = echo["session_id"].as_str().expect("minted").to_owned();
-        let resolution = HandleResolution {
-            session_id: session.clone(),
-            session_source: SessionSource::Minted,
-            hook_mode: false,
-            agent_id: Some(agent.clone()),
-        };
-        assert_eq!(texts(result)[0], build_mint_back_text(&resolution).unwrap());
+        let session = echo["session_id"].as_str().expect("derived").to_owned();
+        assert_eq!(texts(result).len(), 1, "the tool's answer alone");
         sessions.insert(session);
     }
     assert_eq!(sessions.len(), 10, "ten distinct sessions");
@@ -1617,9 +1542,10 @@ async fn concurrent_calls_are_independent() {
             .iter()
             .find(|(sent, _)| *sent == agent)
             .expect("a call sent this agent");
+        let value = record.resolution.session_key.clone().expect("a value");
         assert_eq!(
             whoami(result)["session_id"],
-            json!(record.resolution.session_id)
+            json!(derived(&value, &record))
         );
     }
 }

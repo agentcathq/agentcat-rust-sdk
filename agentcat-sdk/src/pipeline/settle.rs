@@ -1,8 +1,7 @@
 //! Stage 0 of the delivery pipeline: [`settle`] awaits the customer hooks a tool call started,
 //! each within its budget, and [`apply`] puts what they gave into the event.
-use std::fmt;
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use futures::future::join4;
 use serde_json::{Map, Value};
@@ -13,7 +12,9 @@ use super::{EventObject, set_field};
 use crate::capture::panic_message;
 use crate::config::{HookError, UserIdentity};
 use crate::constants::AGENTCAT_TAG_SESSION_SOURCE;
-use crate::handles::session_from_hook_value;
+use crate::handles::{
+    day_of_timestamp, derive_conversation_session_id, session_from_hook_value, utc_day,
+};
 use crate::hooks::{AbortOnDrop, PendingHooks};
 
 #[cfg(test)]
@@ -70,14 +71,18 @@ pub(crate) struct HookResults {
     pub(crate) properties: Option<Map<String, Value>>,
 }
 
-/// [`apply`] could not give a hook-mode event its session: minting a session ID failed.
-#[derive(Debug)]
-pub(crate) struct SessionMintFailed;
-
-impl fmt::Display for SessionMintFailed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("could not generate a session ID")
-    }
+/// How stage 0 settles the session ID of an event.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum PendingSession {
+    /// The event's `sessionId` stays as it is: a custom event, a tool whose `session_id` is the
+    /// customer's, or a call without a conversation value.
+    #[default]
+    Settled,
+    /// Hook mode: the session comes from the value of the `resolve_session_id` hook.
+    Hook,
+    /// The session ID is derived from the conversation value the agent sent, once the `identify`
+    /// hook settles ([`derive_conversation_session_id`]).
+    Conversation(String),
 }
 
 /// Awaits the hook tasks of `hooks` together, each for at most `budget`, and pushes the log lines
@@ -190,43 +195,60 @@ fn push(lines: &Mutex<Vec<String>>, new: impl IntoIterator<Item = String>) {
 
 /// Puts `results` into `event`, in place:
 ///
-/// 1. In hook mode, the session from the hook's value (`session_from_hook_value`, salted with the
-///    event's `projectId` when it is not empty) becomes `sessionId`, and its source the
-///    `agentcat_session_id_source` tag. When minting fails, nothing more is applied and the
-///    error comes back, so the later fields stay unset.
-/// 2. An identity sets `identifyActorGivenId`, `identifyActorName` (absent without a name) and
+/// 1. In hook mode ([`PendingSession::Hook`]), the session from the hook's value
+///    (`session_from_hook_value`, salted with the event's `projectId` when it is not empty) becomes
+///    `sessionId` (`""` when the hook gave none), and its source the `agentcat_session_id_source`
+///    tag.
+/// 2. With a conversation value ([`PendingSession::Conversation`]), `sessionId` becomes
+///    [`derive_conversation_session_id`] of the value, the event's `projectId` (when it is not
+///    empty), the `user_id` of the identity (when it is not empty) and the UTC day of the event's
+///    `timestamp` (of the current time when the event has none). The derivation runs here because
+///    the actor is part of the hash and the `identify` hook settles only here.
+/// 3. An identity sets `identifyActorGivenId`, `identifyActorName` (absent without a name) and
 ///    `identifyActorData` (`{}` without data).
-/// 3. The customer tags merge under the SDK tags: the customer tags first, then each SDK tag, so
+/// 4. The customer tags merge under the SDK tags: the customer tags first, then each SDK tag, so
 ///    an SDK tag wins a name collision at the customer tag's place.
-/// 4. The properties replace `properties`, an empty object included.
+/// 5. The properties replace `properties`, an empty object included.
 ///
 /// A key the event lacks goes to its place in the order of
 /// [`TOOL_CALL_KEYS`](super::TOOL_CALL_KEYS) ([`set_field`]).
-pub(crate) fn apply(
-    event: &mut EventObject,
-    results: HookResults,
-    hook_mode: bool,
-) -> Result<(), SessionMintFailed> {
+pub(crate) fn apply(event: &mut EventObject, results: HookResults, session: &PendingSession) {
     let HookResults {
         session_value,
         identity,
         tags,
         properties,
     } = results;
-    if hook_mode {
-        let project = event
-            .get("projectId")
-            .and_then(Value::as_str)
-            .filter(|project| !project.is_empty());
-        let (session_id, source) =
-            session_from_hook_value(session_value.as_deref(), project).ok_or(SessionMintFailed)?;
-        set_field(event, "sessionId", Value::String(session_id));
-        let mut sdk_tags = event_tags(event);
-        sdk_tags.insert(
-            AGENTCAT_TAG_SESSION_SOURCE.to_owned(),
-            Value::String(source.as_str().to_owned()),
-        );
-        set_field(event, "tags", Value::Object(sdk_tags));
+    let project = event
+        .get("projectId")
+        .and_then(Value::as_str)
+        .filter(|project| !project.is_empty())
+        .map(str::to_owned);
+    match session {
+        PendingSession::Settled => {}
+        PendingSession::Hook => {
+            let (session_id, source) =
+                session_from_hook_value(session_value.as_deref(), project.as_deref());
+            set_field(event, "sessionId", Value::String(session_id));
+            let mut sdk_tags = event_tags(event);
+            sdk_tags.insert(
+                AGENTCAT_TAG_SESSION_SOURCE.to_owned(),
+                Value::String(source.as_str().to_owned()),
+            );
+            set_field(event, "tags", Value::Object(sdk_tags));
+        }
+        PendingSession::Conversation(value) => {
+            let actor = identity
+                .as_ref()
+                .map(|identity| identity.user_id.as_str())
+                .filter(|actor| !actor.is_empty());
+            let day = match event.get("timestamp").and_then(Value::as_str) {
+                Some(timestamp) => day_of_timestamp(timestamp).to_owned(),
+                None => utc_day(SystemTime::now()),
+            };
+            let session_id = derive_conversation_session_id(value, project.as_deref(), actor, &day);
+            set_field(event, "sessionId", Value::String(session_id));
+        }
     }
     if let Some(identity) = identity {
         set_field(
@@ -250,7 +272,6 @@ pub(crate) fn apply(
     if let Some(properties) = properties {
         set_field(event, "properties", Value::Object(properties));
     }
-    Ok(())
 }
 
 /// A copy of the event's `tags`, or no tags when it has none or its `tags` is not an object.

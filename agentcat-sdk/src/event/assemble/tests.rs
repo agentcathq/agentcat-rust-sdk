@@ -12,13 +12,13 @@ use crate::config::UserIdentity;
 use crate::event::{CallRecord, ClientIdentity, extra_value};
 use crate::handles::{HandleResolution, SessionSource};
 use crate::hooks::PendingHooks;
-use crate::pipeline::settle::{HookResults, apply};
+use crate::pipeline::settle::{HookResults, PendingSession, apply};
 use crate::pipeline::{EventObject, TOOL_CALL_KEYS};
 use crate::test_support::json::object;
 use crate::test_support::rmcp::{assert_credentials_hidden, bare_context, credential_parts};
 use crate::test_support::vectors;
 
-/// The record of a call that worked, every field set: a supplied session, a client, a server,
+/// The record of a call that worked, every field set: a supplied conversation value, a client, a server,
 /// tokens, an intent and rmcp's result of the tool (with its `resultType: "complete"`).
 fn record() -> CallRecord {
     let response = CallToolResult::success(vec![ContentBlock::text("hi")]);
@@ -26,8 +26,8 @@ fn record() -> CallRecord {
         started_at: UNIX_EPOCH + Duration::from_millis(1_700_000_000_250),
         duration_ms: 750,
         resolution: HandleResolution {
-            session_id: "ses_1".to_owned(),
             session_source: SessionSource::Supplied,
+            session_key: Some("fix-login-bug".to_owned()),
             hook_mode: false,
             agent_id: None,
         },
@@ -111,7 +111,7 @@ fn tool_call_event_follows_the_fixture_key_order() {
         tags: Some(object(json!({"env": "probe"}))),
         properties: Some(object(json!({"device": "probe"}))),
     };
-    apply(&mut job.event, results, false).expect("no session step");
+    apply(&mut job.event, results, &PendingSession::Settled);
     assert_eq!(keys(&job.event), defined);
 
     let mut failed = record();
@@ -130,18 +130,24 @@ fn tool_call_event_follows_the_fixture_key_order() {
 
 /// The fields of the event, taken from the record, with the SDK's own values: an empty `id`, the
 /// `mcp:tools/call` type, `sdkLanguage` `Rust` and the crate version, and an empty
-/// `identifyActorData`. Both redaction stages are on, and the job takes the hook mode of the
-/// record's resolution (the one source of it), the hooks, the runtime and the backtrace.
+/// `identifyActorData`, and no session ID yet (`""`). Both redaction stages are on, and the job
+/// takes the pending session of the record's resolution (the one source of it: hook mode, else a
+/// supplied conversation value), the hooks, the runtime and the backtrace.
 #[tokio::test]
 async fn event_takes_the_record_fields() {
     let mut record = record();
     record.runtime = tokio::runtime::Handle::try_current().ok();
     record.backtrace = Some(Backtrace::force_capture());
+    let conversation = from_call(self::record(), "proj_1");
+    assert_eq!(
+        conversation.session,
+        PendingSession::Conversation("fix-login-bug".to_owned())
+    );
     record.resolution.hook_mode = true;
     let job = from_call(record, "proj_1");
     let expected = json!({
         "id": "",
-        "sessionId": "ses_1",
+        "sessionId": "",
         "projectId": "proj_1",
         "eventType": "mcp:tools/call",
         "timestamp": "2023-11-14T22:13:20.250Z",
@@ -165,7 +171,7 @@ async fn event_takes_the_record_fields() {
         "tags": {"agentcat_session_id_source": "supplied"},
     });
     assert_eq!(Value::Object(job.event.clone()), expected);
-    assert!(job.hook_mode);
+    assert_eq!(job.session, PendingSession::Hook);
     assert!(job.string_redaction && job.event_redaction);
     assert!(job.runtime.is_some());
     assert!(job.backtrace.is_some());
@@ -235,15 +241,18 @@ fn response_has_no_result_type() {
     assert_eq!(job.event["response"]["resultType"], json!("input_required"));
 }
 
-/// A call without a session (an invalid or foreign value, or hook mode before the hook settles) has
-/// the session `""`, which the wire sends as `null`.
+/// A call without a conversation value (omitted or foreign) has the session `""`, which the wire
+/// sends as `null`, and nothing to derive later.
 #[test]
 fn sessionless_call_has_empty_session() {
-    let mut record = record();
-    record.resolution.session_id = String::new();
-    record.resolution.session_source = SessionSource::Invalid;
-    let job = from_call(record, "proj_1");
-    assert_eq!(job.event["sessionId"], json!(""));
+    for source in [SessionSource::Omitted, SessionSource::Foreign] {
+        let mut record = record();
+        record.resolution.session_key = None;
+        record.resolution.session_source = source;
+        let job = from_call(record, "proj_1");
+        assert_eq!(job.event["sessionId"], json!(""));
+        assert_eq!(job.session, PendingSession::Settled);
+    }
 }
 
 /// The backtrace of a captured error becomes `error.stack`, after `platform` and before

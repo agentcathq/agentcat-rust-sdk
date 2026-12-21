@@ -14,6 +14,7 @@ use crate::event::ClientIdentity;
 use crate::event::assemble::{EventJob, SDK_LANGUAGE};
 use crate::hooks::PendingHooks;
 use crate::pipeline::EventObject;
+use crate::pipeline::settle::PendingSession;
 use crate::pipeline::tags::validate_tags;
 use crate::wire;
 
@@ -296,7 +297,7 @@ pub(crate) fn publish_string(
     let job = EventJob {
         event: object,
         hooks: PendingHooks::default(),
-        hook_mode: false,
+        session: PendingSession::Settled,
         runtime: None,
         string_redaction: false,
         event_redaction: false,
@@ -393,7 +394,7 @@ pub(crate) fn publish_server(
     let job = EventJob {
         event: object,
         hooks: PendingHooks::default(),
-        hook_mode: false,
+        session: PendingSession::Settled,
         runtime: Handle::try_current().ok(),
         string_redaction: false,
         event_redaction: true,

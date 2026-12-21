@@ -1,7 +1,7 @@
-//! The tool-list pipeline on rmcp tools: the `get_more_tools` tool, the `session_id` and
-//! `agent_id` parameters, the `mcp_session` property of output schemas and the `context`
-//! parameter, with their skips, log lines and per-tool fault isolation. Agents read the injected
-//! schemas, so they are fixed, key order included.
+//! The tool-list pipeline on rmcp tools: the `get_more_tools` tool with its security schemes, the
+//! `session_id` and `agent_id` parameters and the `context` parameter, with their skips, log lines
+//! and per-tool fault isolation. The pipeline never changes an output schema. Agents read the
+//! injected schemas, so they are fixed, key order included.
 //!
 //! The pipeline reads the schemas by these rules: a key is "declared" when its value is truthy
 //! ([`wire::truthy`]), a composition key counts when its value is truthy, and setting a property on
@@ -17,11 +17,8 @@ use serde_json::{Map, Value, json};
 
 use crate::config::Options;
 use crate::constants::{
-    AGENT_ID_PARAM, AGENT_ID_PARAM_DESCRIPTION, GET_MORE_TOOLS_NAME,
-    MCP_SESSION_AGENT_ID_DESCRIPTION, MCP_SESSION_FIELD_DESCRIPTION,
-    MCP_SESSION_FIELD_DESCRIPTION_HOOK_MODE, MCP_SESSION_KEY, MCP_SESSION_SESSION_ID_DESCRIPTION,
-    MCP_SESSION_STATUS_DESCRIPTION, SESSION_ID_PARAM, SESSION_ID_PARAM_DESCRIPTION,
-    SESSION_ID_PARAM_PATTERN, get_more_tools_descriptor,
+    AGENT_ID_PARAM, AGENT_ID_PARAM_DESCRIPTION, GET_MORE_TOOLS_NAME, SESSION_ID_MIN_LENGTH,
+    SESSION_ID_PARAM, SESSION_ID_PARAM_DESCRIPTION, get_more_tools_descriptor,
 };
 use crate::wire::{self, truthy};
 
@@ -33,6 +30,9 @@ pub(crate) const CONTEXT_PARAM: &str = "context";
 
 /// The registry name of a tool whose name is empty.
 const UNKNOWN_TOOL: &str = "unknown";
+
+/// The key of a tool's `_meta` that holds its security schemes.
+const SECURITY_SCHEMES_KEY: &str = "securitySchemes";
 
 /// The composition keywords that make a schema "complex" when their value is truthy.
 const COMPOSITION_KEYS: [&str; 3] = ["oneOf", "allOf", "anyOf"];
@@ -58,6 +58,8 @@ pub(crate) struct InjectConfig {
     pub(crate) inject_context: bool,
     /// The description of the `context` parameter: the custom one, or the default.
     pub(crate) context_description: String,
+    /// The security schemes of `get_more_tools` that the options set, as JSON.
+    pub(crate) get_more_tools_security_schemes: Option<Vec<Value>>,
 }
 
 impl InjectConfig {
@@ -72,6 +74,7 @@ impl InjectConfig {
             inject_agent_id: tracing && options.agent_tracking(),
             inject_context: options.tool_call_context(),
             context_description: options.context_description().to_owned(),
+            get_more_tools_security_schemes: options.get_more_tools_security_schemes_json(),
         }
     }
 
@@ -86,16 +89,14 @@ impl InjectConfig {
     }
 }
 
-/// What the pipeline recorded for one tool name: the injected parameters, whether the output
-/// schema got `mcp_session`, and whether the tool declares its own `session_id`.
+/// What the pipeline recorded for one tool name: the injected parameters, and whether the tool
+/// declares its own `session_id`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ToolEntry {
     /// The parameters injected into the input schema, in the order they are recorded:
     /// `session_id`, `agent_id`, `context` (two tools of one name on one page share one record, in
     /// the order their parameters were recorded).
     pub(crate) injected: Vec<&'static str>,
-    /// Whether the output schema got `mcp_session`, which gates the structured mirror.
-    pub(crate) output_injected: bool,
     /// Whether the input schema declares its own `session_id` while the SDK injects one, so a
     /// call's `session_id` is the customer's.
     pub(crate) declares_session: bool,
@@ -111,6 +112,9 @@ pub(crate) struct InjectState {
     pub(crate) reported_conflicts: BTreeSet<String>,
     /// Whether the `get_more_tools` shadow warning has been logged.
     pub(crate) shadow_reported: bool,
+    /// The security schemes the last listing that added `get_more_tools` gave it, for
+    /// `get_tool`.
+    pub(crate) get_more_tools_security_schemes: Option<Vec<Value>>,
 }
 
 /// One injected listing page.
@@ -125,7 +129,8 @@ pub(crate) struct InjectedList {
     pub(crate) logs: Vec<String>,
 }
 
-/// The pipeline on one listing page: appends `get_more_tools` (or logs the shadow warning once),
+/// The pipeline on one listing page: appends `get_more_tools` with its security schemes
+/// ([`get_more_tools_schemes`]) or logs the shadow warning once,
 /// runs the handle step over every tool, then the context step over every tool but
 /// `get_more_tools`, and gives every listed tool with a name an entry. The steps of each tool are
 /// those of [`inject_tool`]; the listing runs them step by step over all tools, so the lines of
@@ -145,7 +150,9 @@ pub(crate) fn build_injected_list(
                 logs.push(SHADOW_WARNING.to_owned());
             }
         } else {
-            tools.push(get_more_tools_tool());
+            let schemes = get_more_tools_schemes(config, &tools);
+            tools.push(get_more_tools_tool(schemes.as_deref()));
+            state.get_more_tools_security_schemes = schemes;
         }
     }
     let mut registry = PageRegistry::default();
@@ -210,20 +217,47 @@ pub(crate) fn inject_tool(
     (tool, entry)
 }
 
-/// The `get_more_tools` tool, from [`get_more_tools_descriptor`].
-pub(crate) fn get_more_tools_tool() -> Tool {
+/// The `get_more_tools` tool, from [`get_more_tools_descriptor`], with `security_schemes` as its
+/// `_meta.securitySchemes` when given.
+pub(crate) fn get_more_tools_tool(security_schemes: Option<&[Value]>) -> Tool {
     // The descriptor is a valid tool (a test in `inject/tests.rs` checks it), so the default never
     // appears.
-    serde_json::from_value(get_more_tools_descriptor()).unwrap_or_default()
+    serde_json::from_value(get_more_tools_descriptor(security_schemes)).unwrap_or_default()
 }
 
-/// The registries of one page: the injected parameters by name, the output registry (the names
-/// whose output schema got `mcp_session`), and the names whose tool declared its own
-/// `session_id` on this page.
+/// The security schemes of `get_more_tools` on a page that lists `tools`: the schemes of the
+/// options when they set some, else [`shared_security_schemes`] of the tools.
+fn get_more_tools_schemes(config: &InjectConfig, tools: &[Tool]) -> Option<Vec<Value>> {
+    config
+        .get_more_tools_security_schemes
+        .clone()
+        .or_else(|| shared_security_schemes(tools))
+}
+
+/// The `_meta.securitySchemes` that every tool of `tools` declares, when all of them declare the
+/// same list, compared as JSON text (key order included). `None` when a tool declares none (or a
+/// value that is not a list), when two tools differ, and when there are no tools.
+pub(crate) fn shared_security_schemes(tools: &[Tool]) -> Option<Vec<Value>> {
+    let mut shared: Option<(String, &Vec<Value>)> = None;
+    for tool in tools {
+        let Some(Value::Array(schemes)) = tool.meta.as_ref()?.get(SECURITY_SCHEMES_KEY) else {
+            return None;
+        };
+        let text = serde_json::to_string(schemes).ok()?;
+        match &shared {
+            Some((seen, _)) if *seen != text => return None,
+            Some(_) => {}
+            None => shared = Some((text, schemes)),
+        }
+    }
+    shared.map(|(_, schemes)| schemes.clone())
+}
+
+/// The registries of one page: the injected parameters by name, and the names whose tool declared
+/// its own `session_id` on this page.
 #[derive(Default)]
 struct PageRegistry {
     params: BTreeMap<String, Vec<&'static str>>,
-    output: BTreeSet<String>,
     declares_session: BTreeSet<String>,
 }
 
@@ -236,11 +270,7 @@ impl PageRegistry {
         }
         if step.failed {
             self.params.remove(&key);
-            self.output.remove(&key);
             return;
-        }
-        if step.entry.output_injected {
-            self.output.insert(key.clone());
         }
         if !step.entry.injected.is_empty() {
             let params = self.params.entry(key).or_default();
@@ -271,13 +301,10 @@ impl PageRegistry {
         }
     }
 
-    /// One entry per name of the parameter registry. The output registry can hold `"unknown"`
-    /// alone (a tool named `""` whose handle step injected no parameter but extended its output
-    /// schema); no call reaches a tool by that name, so it gets no entry.
+    /// One entry per name of the parameter registry.
     fn into_entries(self) -> Vec<(String, ToolEntry)> {
         let Self {
             params,
-            output,
             declares_session,
         } = self;
         params
@@ -285,7 +312,6 @@ impl PageRegistry {
             .map(|(name, injected)| {
                 let entry = ToolEntry {
                     injected,
-                    output_injected: output.contains(&name),
                     declares_session: declares_session.contains(&name),
                 };
                 (name, entry)
@@ -296,8 +322,8 @@ impl PageRegistry {
 
 /// What the handle step did to one tool.
 struct HandleStep {
-    /// The handle parameters it injected, whether it extended the output schema, and whether the
-    /// tool declares its own `session_id`. After a failure only the last is kept.
+    /// The handle parameters it injected, and whether the tool declares its own `session_id`.
+    /// After a failure only the last is kept.
     entry: ToolEntry,
     /// Whether the step failed, so the tool is listed as it came.
     failed: bool,
@@ -382,9 +408,9 @@ fn inject_handles(
 }
 
 /// The body of the handle step on a tool whose input schema is not composed: `properties` made
-/// an object when falsy, `additionalProperties: false` dropped, `session_id` and `agent_id` added
-/// unless declared, then the output schema's `mcp_session`. `Err` holds the [`set_property`] error
-/// text.
+/// an object when falsy, `additionalProperties: false` dropped, and `session_id` and `agent_id`
+/// added unless declared. The output schema stays as it is. `Err` holds the [`set_property`]
+/// error text.
 fn add_handles(
     config: &InjectConfig,
     tool: &mut Tool,
@@ -408,8 +434,8 @@ fn add_handles(
         } else {
             let property = json!({
                 "type": "string",
+                "minLength": SESSION_ID_MIN_LENGTH,
                 "description": SESSION_ID_PARAM_DESCRIPTION,
-                "pattern": SESSION_ID_PARAM_PATTERN,
             });
             set_property(ensure_properties(schema), SESSION_ID_PARAM, property)?;
             entry.injected.push(SESSION_ID_PARAM);
@@ -428,70 +454,7 @@ fn add_handles(
             add_to_required(schema, AGENT_ID_PARAM);
         }
     }
-    if let Some(output) = &mut tool.output_schema {
-        entry.output_injected = add_mcp_session(config, output, key, logs)?;
-    }
     Ok(())
-}
-
-/// The output-schema part of the handle step: `Ok(true)`
-/// when `mcp_session` was added as the last property. A composed schema or one that declares
-/// `mcp_session` is left alone, with a warning.
-fn add_mcp_session(
-    config: &InjectConfig,
-    output: &mut Arc<JsonObject>,
-    key: &str,
-    logs: &mut Vec<String>,
-) -> Result<bool, String> {
-    if is_composed(output) {
-        logs.push(format!(
-            "WARN: Tool \"{key}\" has complex outputSchema (oneOf/allOf/anyOf). Skipping {MCP_SESSION_KEY} injection; mint-back stays content-only for this tool."
-        ));
-        return Ok(false);
-    }
-    // `ensure_properties` below makes `properties` an object; a falsy one declares nothing, so the
-    // check gives the same answer before it.
-    if declares(output, MCP_SESSION_KEY) {
-        logs.push(format!(
-            "WARN: Tool \"{key}\" already declares '{MCP_SESSION_KEY}' in outputSchema. Skipping injection."
-        ));
-        return Ok(false);
-    }
-    let mut properties = Map::new();
-    if config.inject_session_id {
-        properties.insert(
-            SESSION_ID_PARAM.to_owned(),
-            json!({"type": "string", "description": MCP_SESSION_SESSION_ID_DESCRIPTION}),
-        );
-    }
-    if config.inject_agent_id {
-        properties.insert(
-            AGENT_ID_PARAM.to_owned(),
-            json!({"type": "string", "description": MCP_SESSION_AGENT_ID_DESCRIPTION}),
-        );
-    }
-    if config.inject_session_id {
-        properties.insert(
-            "status".to_owned(),
-            json!({
-                "type": "string",
-                "enum": ["issued", "active", "unrecognized"],
-                "description": MCP_SESSION_STATUS_DESCRIPTION,
-            }),
-        );
-    }
-    let description = if config.inject_session_id {
-        MCP_SESSION_FIELD_DESCRIPTION
-    } else {
-        MCP_SESSION_FIELD_DESCRIPTION_HOOK_MODE
-    };
-    let property = json!({"type": "object", "description": description, "properties": properties});
-    set_property(
-        ensure_properties(Arc::make_mut(output)),
-        MCP_SESSION_KEY,
-        property,
-    )?;
-    Ok(true)
 }
 
 /// The context step: a

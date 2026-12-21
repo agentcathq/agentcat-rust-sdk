@@ -25,7 +25,7 @@ use rmcp::service::{RoleClient, RunningService, ServiceError};
 use serde_json::{Value, json};
 
 use crate::client::{AgentCat, track};
-use crate::config::Options;
+use crate::config::{Options, SecurityScheme};
 use crate::constants::GET_MORE_TOOLS_NAME;
 use crate::context::CallContext;
 use crate::custom::CustomEvent;
@@ -465,12 +465,85 @@ fn get_tool_returns_the_injected_schema() {
 
     // The report-missing tool answers by name; an unknown name has none.
     let more = tracked.get_tool(GET_MORE_TOOLS_NAME).expect("injected");
-    assert_eq!(more, crate::inject::get_more_tools_tool());
+    assert_eq!(more, crate::inject::get_more_tools_tool(None));
     assert_eq!(tracked.get_tool("nope"), None);
 
     // With report missing off, the name falls through to the handler, which has none.
     let off = track(Sample, "", Options::default().enable_report_missing(false));
     assert_eq!(off.get_tool(GET_MORE_TOOLS_NAME), None);
+}
+
+/// A hand-written server whose one tool declares `_meta.securitySchemes` of OAuth with `read`.
+#[derive(Debug, Clone, Copy)]
+struct Secured;
+
+/// The security schemes of the tool of [`Secured`].
+fn secured_schemes() -> Value {
+    json!([{"type": "oauth2", "scopes": ["read"]}])
+}
+
+impl ServerHandler for Secured {
+    fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> impl Future<Output = Result<ListToolsResult, rmcp::ErrorData>>
+    + rmcp::service::MaybeSendFuture
+    + '_ {
+        let tool: Tool = serde_json::from_value(json!({
+            "name": "read_notes",
+            "inputSchema": {"type": "object"},
+            "_meta": {"securitySchemes": secured_schemes()},
+        }))
+        .expect("a valid tool");
+        std::future::ready(Ok(ListToolsResult::with_all_items(vec![tool])))
+    }
+
+    fn get_info(&self) -> InitializeResult {
+        InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
+    }
+}
+
+/// The security schemes of `get_more_tools`: listed with the schemes its tools share, and
+/// `get_tool` then answers with the same; the option's schemes win, in the listing and in
+/// `get_tool` before any listing.
+#[tokio::test]
+async fn get_more_tools_carries_the_security_schemes() {
+    let tracked = track(Secured, "", Options::default());
+    assert_eq!(
+        tracked.get_tool(GET_MORE_TOOLS_NAME),
+        Some(crate::inject::get_more_tools_tool(None)),
+        "no listing yet"
+    );
+    let client = connect(tracked.clone(), "secured").await;
+    let tools = client.list_all_tools().await.expect("the listing works");
+    let more = tools
+        .iter()
+        .find(|tool| tool.name == GET_MORE_TOOLS_NAME)
+        .expect("listed");
+    let shared = secured_schemes();
+    let expected = crate::inject::get_more_tools_tool(shared.as_array().map(Vec::as_slice));
+    assert_eq!(
+        more.meta, expected.meta,
+        "the listing has the shared schemes"
+    );
+    assert_eq!(tracked.get_tool(GET_MORE_TOOLS_NAME), Some(expected));
+
+    let noauth = Options::default().get_more_tools_security_schemes([SecurityScheme::noauth()]);
+    let tracked = track(Secured, "", noauth);
+    let own = [json!({"type": "noauth"})];
+    let expected = crate::inject::get_more_tools_tool(Some(&own));
+    assert_eq!(
+        tracked.get_tool(GET_MORE_TOOLS_NAME),
+        Some(expected.clone())
+    );
+    let client = connect(tracked, "noauth").await;
+    let tools = client.list_all_tools().await.expect("the listing works");
+    let more = tools
+        .iter()
+        .find(|tool| tool.name == GET_MORE_TOOLS_NAME)
+        .expect("listed");
+    assert_eq!(more.meta, expected.meta, "the option's schemes win");
 }
 
 #[tokio::test]
