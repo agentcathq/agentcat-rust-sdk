@@ -164,7 +164,8 @@ async fn v1_one_tool_call_sends_the_whole_server() {
     assert_eq!(beta["description"], "b".repeat(LONG));
     assert!(beta["inputSchema"]["properties"]["session_id"].is_object());
     assert!(beta["inputSchema"]["properties"]["context"].is_object());
-    assert!(beta["outputSchema"]["properties"]["mcp_session"].is_object());
+    let output = &beta["outputSchema"]["properties"];
+    assert!(output.get("mcp_session").is_none(), "{output}");
 
     assert_eq!(body["features"]["resources"].as_array().unwrap().len(), 2);
     assert_eq!(

@@ -31,6 +31,7 @@ use crate::event::assemble::EventJob;
 use crate::hooks::PendingHooks;
 use crate::logging;
 use crate::pipeline::EventObject;
+use crate::pipeline::settle::PendingSession;
 use crate::sink::{BoxFuture, Sink};
 use crate::test_support::json::object;
 use crate::test_support::queue::{
@@ -82,7 +83,7 @@ fn job(project: &str, name: &str) -> EventJob {
             "tags": {},
         })),
         hooks: PendingHooks::default(),
-        hook_mode: false,
+        session: PendingSession::Settled,
         runtime: None,
         string_redaction: false,
         event_redaction: false,
@@ -184,14 +185,14 @@ fn default_config_is_the_queue_limits() {
 // ------------------------------------------------------------------------------- publishing
 
 /// The record of a tool call served by rmcp is assembled on the worker and posted once, with the
-/// handle's project, the tool, the server and client of the call, a minted session and an `evt_`
-/// ID, with server tracking data and session info.
+/// handle's project, the tool, the server and client of the call, the session derived from the
+/// conversation value the agent sent, and an `evt_` ID, with server tracking data and session info.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn call_record_is_published() {
     let publisher = RecordingPublisher::new();
     let (agentcat, lines) = handle(PROJECT, Options::default(), &publisher, None, fast());
     let client = connect(agentcat.track(Sample), "delivery-client").await;
-    let arguments = object(json!({"msg": "hi"}));
+    let arguments = object(json!({"msg": "hi", "session_id": "fix-login-bug"}));
     client
         .call_tool(CallToolRequestParams::new("echo").with_arguments(arguments))
         .await
@@ -410,8 +411,8 @@ fn retry_attempts_share_one_event_id() {
 /// Each non-retry `queue.json` case through the worker with a publisher that works: every line the
 /// worker writes must be the fixture's after [`queue::worker_logs`], the success line of a posted
 /// event included (`session ` with an empty session, `undefined ms` without a duration, the
-/// identify hook's user or `anonymous`), with `<evt>` for each `evt_` ID and `<minted>` for a
-/// session the hooks minted. A telemetry-only case logs no success line.
+/// identify hook's user or `anonymous`), with `<evt>` for each `evt_` ID. A telemetry-only case
+/// logs no success line.
 #[test]
 fn success_line_matches_the_fixture() {
     let runtime = hooks_runtime();
@@ -435,31 +436,15 @@ fn success_line_matches_the_fixture() {
         assert!(delivery.flush_blocking(WAIT), "{name}");
         drop(delivery);
 
-        let minted = publisher.requests().first().and_then(minted_session);
         let logs: Vec<String> = lines
             .lines()
             .iter()
-            .map(|line| {
-                let line = queue::mask_event_ids(line);
-                match &minted {
-                    Some(session) => line.replace(session.as_str(), "<minted>"),
-                    None => line,
-                }
-            })
+            .map(|line| queue::mask_event_ids(line))
             .collect();
         assert_eq!(logs, queue::worker_logs(&case), "{name}");
         ran += 1;
     }
     assert_eq!(ran, 57, "every non-retry case ran");
-}
-
-/// The session of `request` when its `agentcat_session_id_source` tag says the SDK minted it.
-fn minted_session(request: &PublishEventRequest) -> Option<String> {
-    let source = request.tags.as_ref()?.get("agentcat_session_id_source")?;
-    if source != "minted" {
-        return None;
-    }
-    request.session_id.clone().flatten()
 }
 
 /// The success line names the actor with the given ID of the `identify` hook, or `anonymous`: an

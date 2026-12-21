@@ -43,7 +43,7 @@ if [ "$host" != 127.0.0.1 ]; then
   exit 9
 fi
 publish() {
-  local body="{\"project_id\":\"$AGENTCAT_PROJECT_ID\",\"event_type\":\"mcp:tools/call\",\"resource_name\":\"$1\"}"
+  local body="{\"project_id\":\"$AGENTCAT_PROJECT_ID\",\"event_type\":\"mcp:tools/call\",\"resource_name\":\"$1\",\"session_id\":\"ses_stub1\",\"tags\":{\"agentcat_session_key\":\"examples-check-task\"}}"
   exec 3<>"/dev/tcp/$host/$port"
   printf 'POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' \
     @PUBLISH_PATH@ "$hostport" "${#body}" "$body" >&3
@@ -78,7 +78,7 @@ while IFS= read -r line; do
       case "$calls" in
         1)
           publish add
-          answer "$id" "$(texts '{"type":"text","text":"session_id: ses_stub1"},{"type":"text","text":"5"}')"
+          answer "$id" "$(texts '{"type":"text","text":"5"}')"
           ;;
         2)
           publish echo
@@ -313,15 +313,13 @@ async fn answer_mcp(State(stub): State<StubServer>, headers: HeaderMap, body: By
             } else {
                 arguments["text"].as_str().unwrap_or_default().to_owned()
             };
-            let mut content = Vec::new();
-            if arguments.get("session_id").is_none() {
-                content.push(json!({"type": "text", "text": "session_id: ses_stub1"}));
-            }
-            content.push(json!({"type": "text", "text": text}));
+            let content = vec![json!({"type": "text", "text": text})];
             let event = json!({
                 "project_id": stub.project,
                 "event_type": "mcp:tools/call",
                 "resource_name": tool,
+                "session_id": "ses_stub1",
+                "tags": {"agentcat_session_key": arguments["session_id"]},
             });
             let published = stub
                 .http

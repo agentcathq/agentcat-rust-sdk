@@ -5,7 +5,7 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use super::mock::Recorded;
-use super::{Call, PROJECT_ID};
+use super::{Call, PROJECT_ID, SESSION_VALUE};
 
 /// The failures of a `tools/list` answer (`tools`, a JSON list of tools) that misses a tool of
 /// `expected`.
@@ -26,44 +26,12 @@ pub(super) fn judge_tools(tools: &Value, expected: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// The ID in a text block that issues a session: the `ses_` word after `session_id: `.
-pub(super) fn issued_session_id(text: &str) -> Option<String> {
-    const MARK: &str = "session_id: ses_";
-    text.match_indices(MARK).find_map(|(at, _)| {
-        let rest = &text[at + MARK.len()..];
-        let end = rest
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .unwrap_or(rest.len());
-        (end > 0).then(|| format!("ses_{}", &rest[..end]))
-    })
-}
-
-/// The failures of the result of `call` (`result`, a JSON `CallToolResult`).
-///
-/// The first call of a server has no session ID (`session` is `None`). The SDK puts a text block
-/// that holds the ID it issues before the tool's own result, which it keeps; the later calls pass
-/// that ID back. So the tool's text is the first block of a later call, and the block after the
-/// issued one on the first call. After the first call, `session` holds the issued ID, or an empty
-/// text when the call issued none.
-pub(super) fn judge_call(call: &Call, result: &Value, session: &mut Option<String>) -> Vec<String> {
+/// The failures of the result of `call` (`result`, a JSON `CallToolResult`): the SDK adds nothing
+/// to a result, so its text blocks are the tool's own.
+pub(super) fn judge_call(call: &Call, result: &Value) -> Vec<String> {
     let mut failures = Vec::new();
     let content: &[Value] = result["content"].as_array().map_or(&[], Vec::as_slice);
-    let mut rest = content;
-    if session.is_none() {
-        let first = content.first().and_then(|block| block["text"].as_str());
-        if let Some(id) = first.and_then(issued_session_id) {
-            *session = Some(id);
-            rest = &content[1..];
-        } else {
-            failures.push(format!(
-                "the first call ({}) did not issue a session ID: {}",
-                call.tool,
-                json!(first)
-            ));
-            *session = Some(String::new());
-        }
-    }
-    let texts: Vec<Value> = rest.iter().map(|block| block["text"].clone()).collect();
+    let texts: Vec<Value> = content.iter().map(|block| block["text"].clone()).collect();
     let got = match texts.as_slice() {
         [one] => one.clone(),
         _ => Value::Array(texts),
@@ -107,7 +75,9 @@ pub(super) fn resource_name(event: &Value) -> Option<&str> {
 }
 
 /// The failures of the requests the mock received: one tool-call publish per call (`calls`),
-/// every publish for [`PROJECT_ID`], no request other than a publish or a server info heartbeat,
+/// every publish for [`PROJECT_ID`], every tool-call publish with one and the same `ses_` session
+/// ID and the tag `agentcat_session_key` = [`SESSION_VALUE`] (every call sends that value), no
+/// request other than a publish or a server info heartbeat,
 /// and the publish of the last call before the exit at `exited_at` (`None` when the example did
 /// not exit in time). A heartbeat is not a publish, and an example may send any number of them.
 pub(super) fn judge_publishes(
@@ -158,6 +128,7 @@ pub(super) fn judge_publishes(
     {
         failures.push("the publish of the last call arrived after the example exited".into());
     }
+    failures.extend(judge_sessions(&tool_calls));
     for request in &publishes {
         let project = field(&request.body, "project_id");
         if project.and_then(Value::as_str) != Some(PROJECT_ID) {
@@ -166,6 +137,36 @@ pub(super) fn judge_publishes(
                 project.unwrap_or(&Value::Null)
             ));
         }
+    }
+    failures
+}
+
+/// The failures of the sessions of the tool-call publishes `tool_calls`: each has a `ses_` session
+/// ID and the tag `agentcat_session_key` = [`SESSION_VALUE`], and all have the same session ID.
+fn judge_sessions(tool_calls: &[&Recorded]) -> Vec<String> {
+    let mut failures = Vec::new();
+    let mut sessions: Vec<&str> = Vec::new();
+    for request in tool_calls {
+        let tool = resource_name(&request.body).unwrap_or("<absent>");
+        match field(&request.body, "session_id").and_then(Value::as_str) {
+            Some(session) if session.starts_with("ses_") => sessions.push(session),
+            other => failures.push(format!("{tool}: the session ID is {}", json!(other))),
+        }
+        let key = &request.body["tags"]["agentcat_session_key"];
+        if key != SESSION_VALUE {
+            failures.push(format!(
+                "{tool}: the tag agentcat_session_key is {key}, expected {}",
+                json!(SESSION_VALUE)
+            ));
+        }
+    }
+    sessions.sort_unstable();
+    sessions.dedup();
+    if sessions.len() > 1 {
+        failures.push(format!(
+            "the calls of one conversation have different session IDs: {}",
+            json!(sessions)
+        ));
     }
     failures
 }

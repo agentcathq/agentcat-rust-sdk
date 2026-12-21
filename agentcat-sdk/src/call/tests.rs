@@ -1,5 +1,5 @@
 //! `call`: the cases of `tests/vectors/call.json` and `tests/vectors/call_cases.json`, property
-//! tests of the strip and of the mirror's key order, and tests of the error shapes.
+//! tests of the strip, and tests of the error shapes.
 use std::collections::BTreeSet;
 
 use proptest::prelude::*;
@@ -7,23 +7,15 @@ use rmcp::model::{CallToolResult, ErrorCode, ErrorData};
 use serde_json::{Map, Value, json};
 
 use super::{
-    cancelled_error, code_name, error_data_error, mirror_mint_back, prepend_mint_back,
-    report_missing, result_error, strip_arguments,
+    cancelled_error, code_name, error_data_error, report_missing, result_error, strip_arguments,
 };
 use crate::constants::{AGENT_ID_PARAM, SESSION_ID_PARAM};
 use crate::inject::{CONTEXT_PARAM, ToolEntry};
-use crate::test_support::json::index_keys_first;
 use crate::test_support::strategies::{json_value, object_key};
 use crate::test_support::{assert_same_json_text, config, vectors};
 
 /// The case name prefixes of `call.json`.
-const KINDS: [&str; 5] = [
-    "strip",
-    "mint-back",
-    "structured",
-    "result-error",
-    "report-missing",
-];
+const KINDS: [&str; 3] = ["strip", "result-error", "report-missing"];
 
 /// The kind (name prefix) of the case `name`.
 fn kind_of(name: &str) -> &'static str {
@@ -118,23 +110,6 @@ fn fixture_cases_hold() {
         let (input, output) = (&case["input"], &case["output"]);
         match kind {
             "strip" => check_strip(input, output, name),
-            "mint-back" => {
-                let mut result = result_from_json(&input["result"]);
-                if let Some(text) = input["text"].as_str() {
-                    prepend_mint_back(&mut result, text.to_owned());
-                }
-                check_result(&result, output, name);
-            }
-            "structured" => {
-                let mut structured = input.get("structuredContent").cloned();
-                mirror_mint_back(&mut structured, object(&input["mint"]).clone());
-                match output.get("structuredContent") {
-                    Some(fixture) => {
-                        assert_same_json_text(structured.as_ref().unwrap(), fixture, name);
-                    }
-                    None => assert_eq!(structured, None, "{name}"),
-                }
-            }
             "result-error" => {
                 let result = result_from_json(input);
                 assert_same_json_text(&Value::Object(result_error(&result)), output, name);
@@ -163,34 +138,6 @@ fn check_report_missing(case: &Map<String, Value>, name: &str) {
         .map(|log| log.as_str().unwrap())
         .collect();
     assert_eq!(vec![line.as_str()], logs, "{name}");
-}
-
-/// The wire order of the mirrored `structured_content` is the fixture's, also in the
-/// `wire::stringify` text of each `structured:` case: `assert_same_json_text` sorts index keys
-/// itself and cannot see this.
-#[test]
-fn mirror_wire_order_keeps_the_index_keys_first() {
-    let mut checked = 0;
-    for case in vectors::cases("call") {
-        let name = vectors::name(&case);
-        if kind_of(name) != "structured" {
-            continue;
-        }
-        let input = &case["input"];
-        let mut structured = input.get("structuredContent").cloned();
-        mirror_mint_back(&mut structured, object(&input["mint"]).clone());
-        if let Some(expected_text) = case.get("output_text") {
-            let actual = serde_json::to_string(structured.as_ref().unwrap()).unwrap();
-            assert_eq!(&Value::String(actual), expected_text, "{name}");
-            checked += 1;
-        } else {
-            assert_eq!(structured, None, "{name}");
-        }
-    }
-    assert!(
-        checked > 30,
-        "only {checked} structured cases have a wire text"
-    );
 }
 
 /// The JSON-RPC code names.
@@ -257,10 +204,10 @@ fn result_error_has_no_type() {
 }
 
 /// The cases of `call_cases.json`: `strip:` cases, the arguments a handler gets from random
-/// arguments with and without a registry entry, and `structured:` cases, the structured content
-/// of a result after the mirror. The check compares the JSON text, so the key order counts.
+/// arguments with and without a registry entry. The check compares the JSON text, so the key order
+/// counts.
 #[test]
-fn strip_and_mirror_match_call_cases() {
+fn strip_matches_call_cases() {
     let mut seen = BTreeSet::new();
     for case in vectors::cases("call_cases") {
         let name = vectors::name(&case);
@@ -277,15 +224,6 @@ fn strip_and_mirror_match_call_cases() {
                     tool,
                 ))
             }
-            "structured" => {
-                let mut structured = input.get("structuredContent").cloned();
-                mirror_mint_back(&mut structured, object(&input["mint"]).clone());
-                let mut result = Map::new();
-                if let Some(structured) = structured {
-                    result.insert("structuredContent".to_owned(), structured);
-                }
-                Value::Object(result)
-            }
             other => panic!("{name}: call_cases.json has no {other} cases"),
         };
         assert_eq!(
@@ -296,8 +234,8 @@ fn strip_and_mirror_match_call_cases() {
     }
     assert_eq!(
         seen,
-        BTreeSet::from(["strip", "structured"]),
-        "call_cases.json has cases of both kinds"
+        BTreeSet::from(["strip"]),
+        "call_cases.json has strip cases"
     );
 }
 
@@ -339,47 +277,5 @@ proptest! {
             .filter(|(key, _)| !removed.contains(&key.as_str()))
             .collect();
         prop_assert_eq!(actual.iter().collect::<Vec<_>>(), expected);
-    }
-
-    /// The mirror gives an object without its own `mcp_session` key that key, with the mint as
-    /// its value, after the array-index keys (ascending) and before the other keys (in their
-    /// order); the values stay. Any other structured content stays as it is, key order included.
-    #[test]
-    fn mirror_puts_mcp_session_after_the_index_keys(
-        structured in prop_oneof![
-            3 => prop::collection::vec((object_key(), json_value(1, 2)), 0..=6)
-                .prop_map(|entries| Some(Value::Object(entries.into_iter().collect()))),
-            1 => json_value(1, 3).prop_map(Some),
-            1 => Just(None),
-        ],
-        own in any::<bool>(),
-        mint_keys in prop::sample::subsequence(vec!["session_id", "agent_id", "status"], 1..=3),
-    ) {
-        let mut structured = structured;
-        if own && let Some(Value::Object(body)) = &mut structured {
-            body.insert("mcp_session".to_owned(), json!("customer"));
-        }
-        let mint: Map<String, Value> = mint_keys.into_iter().map(|key| (key.to_owned(), json!(format!("<{key}>")))).collect();
-        let before = structured.clone();
-        mirror_mint_back(&mut structured, mint.clone());
-        match (&before, &structured) {
-            (Some(Value::Object(body)), Some(Value::Object(mirrored)))
-                if !body.contains_key("mcp_session") =>
-            {
-                let order = index_keys_first(
-                    std::iter::once("mcp_session").chain(body.keys().map(String::as_str)),
-                );
-                let keys: Vec<&str> = mirrored.keys().map(String::as_str).collect();
-                prop_assert_eq!(keys, order);
-                prop_assert_eq!(&mirrored["mcp_session"], &Value::Object(mint));
-                for (key, value) in body {
-                    prop_assert_eq!(&mirrored[key], value);
-                }
-            }
-            _ => prop_assert_eq!(
-                serde_json::to_string(&structured).unwrap(),
-                serde_json::to_string(&before).unwrap()
-            ),
-        }
     }
 }

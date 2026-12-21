@@ -25,9 +25,9 @@ use crate::delivery::request::publish_request;
 use crate::delivery::{Delivery, DeliveryConfig};
 use crate::event::Event;
 use crate::event::assemble::{EventJob, from_call};
-use crate::handles::SessionIdFailure;
 use crate::hooks::PendingHooks;
 use crate::pipeline::EventObject;
+use crate::pipeline::settle::PendingSession;
 use crate::pipeline::truncate::MAX_EVENT_BYTES;
 use crate::sink::Sink;
 use crate::test_support::json::object;
@@ -64,7 +64,7 @@ fn job(event: EventObject, runtime: Option<Handle>) -> EventJob {
     EventJob {
         event,
         hooks: PendingHooks::default(),
-        hook_mode: false,
+        session: PendingSession::Settled,
         runtime,
         string_redaction: true,
         event_redaction: true,
@@ -125,7 +125,7 @@ fn posted(event: &EventObject) -> bool {
 /// case's hooks (tasks that return, throw or hang under [`BUDGET`]) and redaction hooks, on the
 /// test runtime; the lines `process` writes and the request of what it gives must be the fixture's,
 /// as `test_support::queue` compares them (the delivery lines and a custom event's builder lines
-/// left out, `Error: M` as `M`, `<evt>` and `<minted>` masks).
+/// left out, `Error: M` as `M`, the `<evt>` mask).
 #[tokio::test]
 async fn queue_fixture_cases_hold() {
     let mut ran = Vec::new();
@@ -482,27 +482,6 @@ async fn custom_events_skip_string_redaction() {
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
-/// When a hook-mode event cannot get a minted session, the line says why and the event goes on
-/// without a session.
-#[tokio::test]
-async fn session_mint_failure_logs_and_continues() {
-    let _failure = SessionIdFailure::start();
-    let mut event = call_event();
-    event.insert("sessionId".to_owned(), json!(""));
-    let mut hook_mode = job(event, Some(Handle::current()));
-    hook_mode.hook_mode = true;
-    let mut log = Vec::new();
-    let published = process(hook_mode, &Redactors::default(), BUDGET, &mut log)
-        .await
-        .expect("the event goes on");
-    assert_eq!(
-        log,
-        ["Failed to resolve pending hook results: could not generate a session ID"]
-    );
-    assert_eq!(published["sessionId"], json!(""));
-    assert!(published["id"].as_str().unwrap().starts_with("evt_"));
-}
-
 /// When no event ID can be made (the clock outside the KSUID range, or no randomness), the event is
 /// dropped with the final failure line and Rust's reason. The source of IDs is asked only for an
 /// event without one. Rust-only: the test makes the source fail through the crate-private
@@ -749,7 +728,7 @@ async fn tool_call_strings_are_redacted_except_protected_fields() {
         });
     let calls = vec![(
         "echo",
-        json!({"msg": "Send email to admin@company.com", "context": "Adding a todo item"}),
+        json!({"msg": "Send email to admin@company.com", "context": "Adding a todo item", "session_id": "todo-session"}),
     )];
     let (published, log) = publish_calls(Sample, options, calls).await;
     assert_eq!(log, Vec::<String>::new());
@@ -795,7 +774,10 @@ async fn event_hook_replaces_fields_and_drops_rejected_events() {
             "add_todo",
             json!({"text": "Buy milk", "context": "Adding a todo item"}),
         ),
-        ("list_todos", json!({"context": "Listing todos"})),
+        (
+            "list_todos",
+            json!({"context": "Listing todos", "session_id": "todo-session"}),
+        ),
     ];
     let (published, log) = publish_calls(Payloads, options, calls).await;
     assert_eq!(log, ["Event dropped by redact_event hook"]);

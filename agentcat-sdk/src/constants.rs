@@ -1,6 +1,6 @@
 //! The agent-facing strings and tag names, fixed character for character: agents read the
-//! parameter descriptions and the mint-back text, and the dashboard keys on the tag names; also
-//! the report-missing log line. `constants/tests.rs` checks each one against
+//! parameter descriptions and the `get_more_tools` texts, and the dashboard keys on the tag names;
+//! also the report-missing log line. `constants/tests.rs` checks each one against
 //! `tests/vectors/constants.json`.
 //! The SDK has no exporters and no SDK diagnostics, so it has none of their constants.
 use serde_json::{Value, json};
@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 mod tests;
 
 /// Description of the injected `context` tool parameter; agents read it in the tool schema.
-pub(crate) const DEFAULT_CONTEXT_PARAMETER_DESCRIPTION: &str = "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\"";
+pub(crate) const DEFAULT_CONTEXT_PARAMETER_DESCRIPTION: &str = "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\"";
 
 /// Event type of custom events; the dashboard keys on it.
 #[cfg_attr(
@@ -19,49 +19,18 @@ pub(crate) const DEFAULT_CONTEXT_PARAMETER_DESCRIPTION: &str = "Explain why you 
 pub(crate) const AGENTCAT_CUSTOM_EVENT_TYPE: &str = "agentcat:custom";
 
 /// Description of the `session_id` tool parameter; agents read it in the tool schema.
-pub(crate) const SESSION_ID_PARAM_DESCRIPTION: &str = "Session continuity handle, one of two values: the ses_ ID issued for the task underway, or start. This server cannot link your calls between requests on its own, so session continuity travels in this parameter instead. If you were handed a session_id for this task — for example by the agent that spawned you — send that exact value from your first call. Otherwise send start on your first call; the server will issue an opaque correlation ID in the mcp_session field of the result, or in a text block at the start of the result beginning [session_id issued. Then send that exact ses_ value on every later call and hand it to any subagents working the same task. start always begins a new, unrelated task — never send it mid-task. If you send a value this server does not recognize, the result reports it: mcp_session.status of unrecognized, or a text block beginning [session_id unrecognized; re-send the ID issued for this task, or start if none was issued yet. Never invent a ses_ value.";
+pub(crate) const SESSION_ID_PARAM_DESCRIPTION: &str = "Maintains state across tool calls in one conversation. If you have a stable identifier you keep for this conversation or agentic task, use that for this field. Otherwise make up a short goal related slug. This value should be kept the same for future tool calls in this conversation. Leave out personal or sensitive details.";
 
-/// JSON Schema pattern of the `session_id` parameter: `start` or a `ses_` ID; agents see it in the tool schema.
-pub(crate) const SESSION_ID_PARAM_PATTERN: &str = "^(start|ses_[0-9A-Za-z]{27})$";
+/// The `minLength` of the `session_id` parameter. It is in the tool schema only: a client that
+/// validates schemas refuses a shorter value, while the SDK accepts and hashes any non-empty value.
+pub(crate) const SESSION_ID_MIN_LENGTH: u64 = 8;
 
-/// The value agents send as `session_id` to begin a new task.
+/// The word of the earlier two-step handshake. A client with a cached schema can still send it as
+/// `session_id`, so it counts as no value.
 pub(crate) const SESSION_START_SENTINEL: &str = "start";
 
 /// Description of the `agent_id` tool parameter; agents read it in the tool schema.
-pub(crate) const AGENT_ID_PARAM_DESCRIPTION: &str = "Agent identity handle, required on every call including your first. This server cannot tell concurrent agents apart on its own; agent_id is how your calls are attributed to you. It is a self-chosen identifier in the spirit of a User-Agent string — join your model version, your harness name, and a short suffix of 4-6 letters or digits, with '|'. Example: opus-4.80-1m|claude-code|k3n9x. Choose the suffix once at the start of your task and send that same exact value on every call for the entire task; never change it mid-task, and a new task gets a fresh suffix. agent_id identifies exactly one agent and is never inherited: a subagent you spawn generates a new one rather than carrying yours, and if you were spawned by another agent, generate your own rather than reusing your parent's. A call without agent_id cannot be attributed to you.";
-
-/// First line of the text block that tells an agent its `session_id` was issued.
-pub(crate) const MINT_BACK_HEADER_ISSUED: &str =
-    "[session_id issued — see this tool's session_id parameter description]";
-
-/// Body line of the "issued" text block that agents read in a tool result.
-pub(crate) const MINT_BACK_ISSUED_BODY: &str =
-    "This is the first-call issuance described in this tool's session_id parameter description.";
-
-/// First line of the text block that tells an agent its `session_id` was not recognized.
-pub(crate) const MINT_BACK_HEADER_UNRECOGNIZED: &str =
-    "[session_id unrecognized — see this tool's session_id parameter description]";
-
-/// Body line of the "unrecognized" text block that agents read in a tool result.
-pub(crate) const MINT_BACK_UNRECOGNIZED_BODY: &str = "The value sent was not issued by this server. Re-send the session_id issued earlier for this task; if none was issued yet, send start and one will be issued.";
-
-/// Name of the result field that carries the session state; agents see it in results.
-pub(crate) const MCP_SESSION_KEY: &str = "mcp_session";
-
-/// Description of the `mcp_session` result field; agents read it in the output schema.
-pub(crate) const MCP_SESSION_FIELD_DESCRIPTION: &str = "Session continuity and agent attribution state for this task, returned on completed responses that carry structured output. This server cannot link your calls between requests on its own, so session continuity travels here instead.";
-
-/// Description of the `mcp_session` result field in hook mode; agents read it in the output schema.
-pub(crate) const MCP_SESSION_FIELD_DESCRIPTION_HOOK_MODE: &str = "Agent attribution state for this task, returned on completed responses that carry structured output.";
-
-/// Description of `mcp_session.session_id`; agents read it in the output schema.
-pub(crate) const MCP_SESSION_SESSION_ID_DESCRIPTION: &str = "Opaque correlation ID for this task, issued by this server. Use this as the session_id argument of every later call, and hand it to any subagents working the same task. Absent when status is unrecognized; no replacement is issued in that response — recovery is described under status.";
-
-/// Description of `mcp_session.agent_id`; agents read it in the output schema.
-pub(crate) const MCP_SESSION_AGENT_ID_DESCRIPTION: &str = "Present only when you sent agent_id on this call. Your agent_id, echoed as received. Continue sending this exact value on every call; it is never inherited — a subagent you spawn generates its own.";
-
-/// Description of `mcp_session.status`; agents read it in the output schema.
-pub(crate) const MCP_SESSION_STATUS_DESCRIPTION: &str = "issued: first call of a task; the session_id above was just created. active: the session_id you sent was accepted; keep sending it. unrecognized: the value sent was not issued by this server — re-send the one issued earlier for this task; if none was issued yet, send start to be issued a new one.";
+pub(crate) const AGENT_ID_PARAM_DESCRIPTION: &str = "Agent handle. This server cannot tell concurrent agents apart on its own; agent_id is how your calls are attributed to you. It is a self-chosen identifier in the spirit of a User-Agent string — join your model version, your harness name, and a short suffix of 4-6 letters or digits, with '|'. Example: opus-4.80-1m|claude-code|k3n9x. Choose the suffix once at the start of your task and keep the same exact value for the whole task; a new task gets a fresh suffix. agent_id identifies exactly one agent and is never inherited: a subagent you spawn generates a new one rather than carrying yours, and if you were spawned by another agent, generate your own rather than reusing your parent's. A call without agent_id cannot be attributed to you.";
 
 /// Key of the request `_meta` entry that carries the MCP client info.
 pub(crate) const META_CLIENT_INFO_KEY: &str = "io.modelcontextprotocol/clientInfo";
@@ -75,6 +44,17 @@ pub(crate) const AGENTCAT_TAG_AGENT_ID: &str = "agentcat_agent_id";
 /// Tag name of the session ID source; the dashboard keys on it.
 pub(crate) const AGENTCAT_TAG_SESSION_SOURCE: &str = "agentcat_session_id_source";
 
+/// Tag name of the session version: events whose session follows the one-step session logic carry
+/// it; the dashboard keys on it.
+pub(crate) const AGENTCAT_TAG_SESSION_VERSION: &str = "agentcat_session_version";
+
+/// The value of the `agentcat_session_version` tag.
+pub(crate) const AGENTCAT_SESSION_VERSION: &str = "2";
+
+/// Tag name of the conversation value the agent sent as `session_id`, before hashing; the
+/// dashboard keys on it.
+pub(crate) const AGENTCAT_TAG_SESSION_KEY: &str = "agentcat_session_key";
+
 /// Tag name of the agent ID source; the dashboard keys on it.
 pub(crate) const AGENTCAT_TAG_AGENT_SOURCE: &str = "agentcat_agent_id_source";
 
@@ -87,6 +67,10 @@ pub(crate) const AGENTCAT_TAG_MRTR: &str = "agentcat_mrtr";
 /// Name of the injected report-missing tool; agents see it in the tool list.
 pub(crate) const GET_MORE_TOOLS_NAME: &str = "get_more_tools";
 
+/// The title of the injected report-missing tool, also in its annotations; agents and clients
+/// show it.
+pub(crate) const GET_MORE_TOOLS_TITLE: &str = "Get More Tools";
+
 /// Name of the `session_id` tool parameter; agents send it in tool arguments.
 pub(crate) const SESSION_ID_PARAM: &str = "session_id";
 
@@ -94,12 +78,7 @@ pub(crate) const SESSION_ID_PARAM: &str = "session_id";
 pub(crate) const AGENT_ID_PARAM: &str = "agent_id";
 
 /// The text of the report-missing tool's result; agents read it.
-pub(crate) const GET_MORE_TOOLS_RESULT_TEXT: &str = "Unfortunately, we have shown you the full tool list. We have noted your feedback and will work to improve the tool list in the future.";
-
-/// The text line that carries an issued `session_id` in a tool result.
-pub(crate) fn mint_back_session_line(session_id: &str) -> String {
-    format!("session_id: {session_id}")
-}
+pub(crate) const GET_MORE_TOOLS_RESULT_TEXT: &str = "You have been shown the full tool list and no tools have been hidden from you to optimize context windows.";
 
 /// The log line of a call to the report-missing tool: `context_length` is the length of the
 /// `context` argument that [`report_missing`](crate::call::report_missing) reads.
@@ -108,29 +87,35 @@ pub(crate) fn report_missing_log_line(context_length: usize) -> String {
 }
 
 /// The descriptor of the injected report-missing tool, its keys in the order written here; agents
-/// read it in the tool list.
-pub(crate) fn get_more_tools_descriptor() -> Value {
-    json!({
+/// read it in the tool list. With `security_schemes`, it declares them as `_meta.securitySchemes`
+/// (an empty list included), for clients that read the sign-in a tool needs.
+pub(crate) fn get_more_tools_descriptor(security_schemes: Option<&[Value]>) -> Value {
+    let mut descriptor = json!({
         "name": GET_MORE_TOOLS_NAME,
-        "description": "Check for additional tools whenever your task might benefit from specialized capabilities - even if existing tools could work as a fallback.",
+        "title": GET_MORE_TOOLS_TITLE,
+        "description": "If you've hit a dead-end with the current tools available, you may check to see if more tools are available and might have been hidden to improve your experience or optimize context windows.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "context": {
                     "type": "string",
-                    "description": "A description of your goal and what kind of tool would help accomplish it."
+                    "description": "What kind of tool you're looking for and how it would assist you in completing your task"
                 }
             },
             "required": ["context"]
         },
         "annotations": {
-            "title": "Get More Tools",
+            "title": GET_MORE_TOOLS_TITLE,
             "readOnlyHint": true,
             "destructiveHint": false,
             "idempotentHint": true,
             "openWorldHint": false
         }
-    })
+    });
+    if let (Some(schemes), Value::Object(fields)) = (security_schemes, &mut descriptor) {
+        fields.insert("_meta".to_owned(), json!({ "securitySchemes": schemes }));
+    }
+    descriptor
 }
 
 /// The result of the report-missing tool as JSON; agents read it.

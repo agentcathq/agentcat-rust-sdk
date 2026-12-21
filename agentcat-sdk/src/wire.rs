@@ -106,10 +106,6 @@ pub(crate) fn as_published(value: &Value) -> Value {
 /// reads back as the same `f64`, with an exponent for a magnitude from 1e21 up and below 1e-6
 /// (`1e+21`, `1e-7`), and `"0"` for `-0`. An integer beyond 2^53 is first rounded to the nearest
 /// `f64` (`18446744073709551615` gives `"18446744073709552000"`).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only the tests read the number text on its own")
-)]
 pub(crate) fn number_to_string(number: &Number) -> String {
     let mut out = String::new();
     // Writing to a `String` never fails.

@@ -1,8 +1,8 @@
 //! The tool-call pipeline on [`Tracked<H>`]: the pass-through of a handle that is off, the
-//! report-missing intercept, the tracing-off and degraded paths, the schema of the called tool,
-//! the session handles, the stripped call with its [`CallContext`], the mint-back and its mirror,
-//! the panics and captured errors of the call, and the [`CallRecord`] handed to the [`Sink`], also
-//! for a call whose future is dropped. `call/run/tests.rs` drives it over in-memory connections,
+//! report-missing intercept, the tracing-off path, the schema of the called tool, the session
+//! handles, the stripped call with its [`CallContext`], the panics and captured errors of the
+//! call, and the [`CallRecord`] handed to the [`Sink`], also for a call whose future is dropped.
+//! The SDK returns the handler's result unchanged. `call/run/tests.rs` drives it over in-memory connections,
 //! `capture/tests.rs` its panics and captured errors; `event/tests.rs` checks its records over
 //! HTTP.
 use std::collections::HashSet;
@@ -21,10 +21,7 @@ use serde_json::{Map, Value};
 use tokio::runtime::Handle;
 use tokio::time::Instant;
 
-use super::{
-    cancelled_error, error_data_error, mirror_mint_back, prepend_mint_back, report_missing,
-    result_error, strip_arguments,
-};
+use super::{cancelled_error, error_data_error, report_missing, result_error, strip_arguments};
 use crate::capture::{CaptureSlot, Captured, panic_error, panic_message, scope};
 use crate::client::Inner;
 use crate::config::Options;
@@ -34,8 +31,7 @@ use crate::event::{
     CallRecord, ClientIdentity, client_identity, extra_value, protocol_version, request_value,
 };
 use crate::handles::{
-    HandleResolution, build_handle_tags, build_mint_back_text, build_structured_mint_back,
-    resolve_handles,
+    HandleResolution, build_handle_tags, derive_conversation_session_id, resolve_handles, utc_day,
 };
 use crate::hooks::{PendingHooks, ToolCall, fire};
 use crate::inject::{CONTEXT_PARAM, InjectConfig, ToolEntry, build_injected_list};
@@ -69,8 +65,6 @@ struct Schema {
     entry: Option<ToolEntry>,
     /// Whether the tool declares its own `session_id`.
     foreign: bool,
-    /// Whether a structured result gets the `mcp_session` mirror.
-    mirror: bool,
 }
 
 /// Whether learning a tool's schema ([`learn_schema`]) writes its log lines: the lookup panic, the
@@ -104,9 +98,9 @@ impl SchemaLogs {
 ///    stripped as in step 8 and a [`CallContext`] without a session; nothing is recorded.
 /// 4. The call starts (`started_at`).
 /// 5. The tool's schema ([`learn_schema`]).
-/// 6. The session handles. When minting fails, the call takes the degraded path: after a log
-///    line, the intercept is answered, and any other call goes to the handler with its raw
-///    arguments and a [`CallContext`] without a session; nothing is recorded.
+/// 6. The session handles ([`resolve_handles`]). The session ID of a conversation value is derived
+///    later, in the delivery pipeline, once the `identify` hook settles; the [`CallContext`] gets it
+///    now only when no `identify` hook is set ([`call_session_id`]).
 /// 7. The customer's hooks start ([`start_hooks`]), and the record of the call waits in a
 ///    [`RecordGuard`] until it is sent: when the call future is dropped before that, the record
 ///    goes to the sink as cancelled.
@@ -118,8 +112,7 @@ impl SchemaLogs {
 ///    [`capture_error`](crate::capture_error) reaches this record, and under `catch_unwind`: a
 ///    panic is recorded with `type: "panic"` and then resumed with its own payload, so the client
 ///    gets no response, as without the SDK.
-/// 9. A result gets the mint-back text and its mirror and is recorded; an `InputRequiredResult`
-///    is tagged, not decorated.
+/// 9. A result is recorded and returned unchanged; an `InputRequiredResult` is tagged.
 /// 10. A JSON-RPC error is recorded and returned unchanged.
 ///
 /// For a failed call, an error captured during the call replaces the error that the result or the
@@ -138,7 +131,7 @@ pub(crate) async fn run_call<H: ServerHandler>(
     let options = &shared.options;
     let intercept = options.report_missing() && request.name == GET_MORE_TOOLS_NAME;
     if !options.tracing() {
-        return unrecorded(tracked, request, context, intercept, Unrecorded::Untraced).await;
+        return untraced(tracked, request, context, intercept).await;
     }
 
     let started_at = SystemTime::now();
@@ -147,18 +140,12 @@ pub(crate) async fn run_call<H: ServerHandler>(
 
     let schema = learn_schema(tracked, &request.name, &context, SchemaLogs::Written).await;
 
-    let Some(resolution) = resolve_handles(
+    let resolution = resolve_handles(
         request.arguments.as_ref(),
         options.hook_mode(),
         options.agent_tracking(),
         !schema.foreign,
-    ) else {
-        shared.sink.log(format!(
-            "Warning: AgentCat tracing failed for tool {}, falling back to original handler - Error: could not generate a session ID",
-            request.name
-        ));
-        return unrecorded(tracked, request, context, intercept, Unrecorded::Degraded).await;
-    };
+    );
 
     let client = client_identity(&context);
     let pending = start_hooks(shared, &request, &context, client.as_ref()).await;
@@ -168,9 +155,8 @@ pub(crate) async fn run_call<H: ServerHandler>(
     let tags = call_tags(&request, &resolution, &context);
     let server = server_info(shared, tracked.inner());
     let heartbeat = for_call(tracked, intercept, server.as_ref(), &context);
-    let mint_back = MintBack::new(&resolution, schema.mirror);
     let call_context = CallContext::new(
-        resolution.session_id.clone(),
+        call_session_id(shared, &resolution, started_at),
         resolution.agent_id.clone(),
         tracked.agentcat().clone(),
     );
@@ -205,7 +191,7 @@ pub(crate) async fn run_call<H: ServerHandler>(
     let name = request.name.to_string();
     if intercept {
         let answer = answer_report_missing(shared, &request);
-        let response = finish(guard, &name, mint_back, answer.into(), None);
+        let response = finish(guard, &name, answer.into(), None);
         return Ok(beside(ready(response), heartbeat).await);
     }
     let forwarded = stripped(request, schema.entry.as_ref());
@@ -230,7 +216,7 @@ pub(crate) async fn run_call<H: ServerHandler>(
 
     let captured = slot.take();
     match outcome {
-        Ok(response) => Ok(finish(guard, &name, mint_back, response, captured)),
+        Ok(response) => Ok(finish(guard, &name, response, captured)),
         Err(error) => {
             guard.send(|record| set_error(record, captured, || error_data_error(&error)));
             Err(error)
@@ -291,23 +277,22 @@ impl Drop for RecordGuard<'_> {
     }
 }
 
-/// What a complete result gets before it reaches the client: the mint-back text,
-/// and the structured mirror when the gate of [`learn_schema`] is open. It is built from the
-/// handles before the handler runs, while the record waits in its [`RecordGuard`].
-struct MintBack {
-    text: Option<String>,
-    mirror: Option<Map<String, Value>>,
-}
-
-impl MintBack {
-    /// The mint-back of `resolution`, with the mirror when `mirror` is open.
-    fn new(resolution: &HandleResolution, mirror: bool) -> Self {
-        Self {
-            text: build_mint_back_text(resolution),
-            mirror: mirror
-                .then(|| build_structured_mint_back(resolution))
-                .flatten(),
+/// The session ID a tool reads from its [`CallContext`]: the ID that the delivery pipeline will
+/// derive from the conversation value of `resolution`, when it can be known before the tool runs.
+/// That is when no `identify` hook is set, so the actor is none: then the ID depends only on the
+/// value, the handle's project and the UTC day of `started_at`, the event's `timestamp`. `""`
+/// (none) with an `identify` hook, in hook mode, and without a conversation value.
+fn call_session_id(
+    shared: &Inner,
+    resolution: &HandleResolution,
+    started_at: SystemTime,
+) -> String {
+    match &resolution.session_key {
+        Some(key) if shared.options.identify_hook().is_none() => {
+            let project = Some(shared.project_id.as_str()).filter(|project| !project.is_empty());
+            derive_conversation_session_id(key, project, None, &utc_day(started_at))
         }
+        _ => String::new(),
     }
 }
 
@@ -348,41 +333,24 @@ async fn start_hooks(
     pending
 }
 
-/// The two paths of a call that is not recorded, which differ only in the arguments a call that is
-/// not intercepted hands to the handler.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Unrecorded {
-    /// Tracing is off (step 3 of [`run_call`]): the call learns the tool's schema as a traced call
-    /// does ([`learn_schema`]: `get_tool`, the registry, a rebuild, else the name-based strip of
-    /// [`strip_arguments`]) and goes without the injected arguments, so a tool's own `context`
-    /// stays. Learning the schema writes no log line ([`SchemaLogs::Silent`]).
-    Untraced,
-    /// No session ID could be issued (step 6 of [`run_call`]): the call goes with its raw
-    /// arguments, the injected ones included.
-    Degraded,
-}
-
-/// A call that is not recorded, on the `path` it takes: the intercept is answered; any other call
-/// goes to the handler with the arguments of `path` and a [`CallContext`] without a session or an
-/// agent. Nothing is recorded.
-async fn unrecorded<H: ServerHandler>(
+/// A call with tracing off (step 3 of [`run_call`]): the intercept is answered; any other call
+/// learns the tool's schema as a traced call does ([`learn_schema`]: `get_tool`, the registry, a
+/// rebuild, else the name-based strip of [`strip_arguments`]), without its log lines
+/// ([`SchemaLogs::Silent`]), and goes to the handler without the injected arguments, so a tool's
+/// own `context` stays, and with a [`CallContext`] without a session or an agent. Nothing is
+/// recorded.
+async fn untraced<H: ServerHandler>(
     tracked: &Tracked<H>,
     request: CallToolRequestParams,
     context: RequestContext<RoleServer>,
     intercept: bool,
-    path: Unrecorded,
 ) -> Result<CallToolResponse, ErrorData> {
     if intercept {
         let shared = tracked.agentcat().inner();
         return Ok(answer_report_missing(shared, &request).into());
     }
-    let request = match path {
-        Unrecorded::Untraced => {
-            let schema = learn_schema(tracked, &request.name, &context, SchemaLogs::Silent).await;
-            stripped(request, schema.entry.as_ref())
-        }
-        Unrecorded::Degraded => request,
-    };
+    let schema = learn_schema(tracked, &request.name, &context, SchemaLogs::Silent).await;
+    let request = stripped(request, schema.entry.as_ref());
     forward(tracked, request, context).await
 }
 
@@ -471,8 +439,7 @@ fn user_intent(options: &Options, request: &CallToolRequestParams) -> Option<Val
 /// know. With [`SchemaLogs::Silent`] none of these steps writes a log line.
 ///
 /// The tool is foreign when the registry's set of tools that declared their own `session_id`
-/// holds it, or when its `get_tool` schema declares one. The mirror gate is the entry's
-/// `output_injected`; without an entry it is open only while no listing was ever recorded.
+/// holds it, or when its `get_tool` schema declares one.
 async fn learn_schema<H: ServerHandler>(
     tracked: &Tracked<H>,
     name: &str,
@@ -500,14 +467,7 @@ async fn learn_schema<H: ServerHandler>(
             .as_ref()
             .is_some_and(|entry| entry.declares_session);
     let entry = looked_up.or(known.entry);
-    let mirror = entry
-        .as_ref()
-        .map_or(!known.listed, |entry| entry.output_injected);
-    Schema {
-        entry,
-        foreign,
-        mirror,
-    }
+    Schema { entry, foreign }
 }
 
 /// What the registry of the handler type `H` knows about one tool.
@@ -597,16 +557,13 @@ async fn list_pages<H: ServerHandler>(
     }
 }
 
-/// Step 9 of [`run_call`] on the handler's `response`: the record gets the response as it came
-/// and its output tokens; a complete result gets the [`MintBack`] and, when it is an error result,
-/// the record gets its error: the `captured` one, else the result's. An `InputRequiredResult` is
-/// tagged and not decorated; any other response is not decorated.
-/// Then the guard sends the record. When the response cannot be written as JSON, it is returned
-/// untouched and the record is discarded, after a log line.
+/// Step 9 of [`run_call`] on the handler's `response`, which goes back to the client unchanged: the
+/// record gets the response and its output tokens and, for an error result, its error: the
+/// `captured` one, else the result's. An `InputRequiredResult` is tagged. Then the guard sends the
+/// record. When the response cannot be written as JSON, the record is discarded, after a log line.
 fn finish(
     guard: RecordGuard<'_>,
     name: &str,
-    mint_back: MintBack,
     response: CallToolResponse,
     captured: Option<Captured>,
 ) -> CallToolResponse {
@@ -619,26 +576,13 @@ fn finish(
             return response;
         }
     };
-    let mut result_failure = None;
-    let mut input_required = false;
-    let response = match response {
-        CallToolResponse::Complete(mut result) => {
-            if result.is_error == Some(true) {
-                result_failure = Some(result_error(&result));
-            }
-            if let Some(text) = mint_back.text {
-                prepend_mint_back(&mut result, text);
-            }
-            if let Some(mint) = mint_back.mirror {
-                mirror_mint_back(&mut result.structured_content, mint);
-            }
-            CallToolResponse::Complete(result)
-        }
-        CallToolResponse::InputRequired(result) => {
-            input_required = true;
-            CallToolResponse::InputRequired(result)
-        }
-        other => other,
+    let (result_failure, input_required) = match &response {
+        CallToolResponse::Complete(result) => (
+            (result.is_error == Some(true)).then(|| result_error(result)),
+            false,
+        ),
+        CallToolResponse::InputRequired(_) => (None, true),
+        _ => (None, false),
     };
     guard.send(|record| {
         if let Some(failure) = result_failure {
@@ -673,7 +617,7 @@ fn set_error(
     record.error = Some(error);
 }
 
-/// `response` as JSON, as the client would receive it before any decoration.
+/// `response` as JSON, as the client receives it.
 fn response_json(response: &CallToolResponse) -> serde_json::Result<Value> {
     match response {
         CallToolResponse::Complete(result) => serde_json::to_value(result),

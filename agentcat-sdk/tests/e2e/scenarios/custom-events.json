@@ -6,13 +6,13 @@
     {
       "client": { "name": "e2e-client", "version": "1.0.0" },
       "steps": [
-        { "op": "callTool", "name": "echo", "args": { "msg": "start" }, "saveHandleAs": "S1" },
-        { "op": "callTool", "name": "emit_custom", "args": { "session": "${S1}", "resource": "string-form", "message": "with a session", "session_id": "${S1}" } },
-        { "op": "callTool", "name": "emit_custom", "args": { "session": "", "resource": "string-form-no-session", "message": "without a session", "session_id": "${S1}" } },
-        { "op": "callTool", "name": "emit_custom_server", "args": { "session": "${S1}", "resource": "server-form", "message": "with a session", "session_id": "${S1}" } },
-        { "op": "callTool", "name": "emit_custom_server", "args": { "resource": "server-form-no-session", "message": "without a session", "session_id": "${S1}" } },
-        { "op": "callTool", "name": "emit_custom_server", "args": { "session": "${S1}", "resource": "server-form-tags", "tags": { "bad key!": "dropped", "abcdefghijklmnopqrstuvwxyz0123456": "dropped", "count": 5, "multi": "line\nbreak", "kind": "custom" }, "session_id": "${S1}" } },
-        { "op": "callTool", "name": "emit_custom_server", "args": { "session": "${S1}", "resource": "server-form-no-valid-tag", "tags": { "count": 5 }, "session_id": "${S1}" } }
+        { "op": "callTool", "name": "echo", "args": { "msg": "start", "session_id": "task-custom-events" } },
+        { "op": "callTool", "name": "emit_custom", "args": { "session": "task-custom-events", "resource": "string-form", "message": "with a session", "session_id": "task-custom-events" } },
+        { "op": "callTool", "name": "emit_custom", "args": { "session": "", "resource": "string-form-no-session", "message": "without a session", "session_id": "task-custom-events" } },
+        { "op": "callTool", "name": "emit_custom_server", "args": { "session": "task-custom-events", "resource": "server-form", "message": "with a session", "session_id": "task-custom-events" } },
+        { "op": "callTool", "name": "emit_custom_server", "args": { "resource": "server-form-no-session", "message": "without a session", "session_id": "task-custom-events" } },
+        { "op": "callTool", "name": "emit_custom_server", "args": { "session": "task-custom-events", "resource": "server-form-tags", "tags": { "bad key!": "dropped", "abcdefghijklmnopqrstuvwxyz0123456": "dropped", "count": 5, "multi": "line\nbreak", "kind": "custom" }, "session_id": "task-custom-events" } },
+        { "op": "callTool", "name": "emit_custom_server", "args": { "session": "task-custom-events", "resource": "server-form-no-valid-tag", "tags": { "count": 5 }, "session_id": "task-custom-events" } }
       ]
     }
   ]

@@ -23,15 +23,12 @@
       "request": {
         "name": "echo",
         "arguments": {
-          "msg": "start"
+          "msg": "start",
+          "session_id": "task-concurrency"
         }
       },
       "result": {
         "content": [
-          {
-            "type": "text",
-            "text": "[session_id issued — see this tool's session_id parameter description]\nsession_id: <ses#1>\nThis is the first-call issuance described in this tool's session_id parameter description."
-          },
           {
             "type": "text",
             "text": "start"
@@ -63,7 +60,7 @@
         "name": "echo",
         "arguments": {
           "msg": "p1",
-          "session_id": "<ses#1>",
+          "session_id": "task-concurrency",
           "agent_id": "agent-p1"
         }
       },
@@ -83,7 +80,7 @@
         "name": "echo",
         "arguments": {
           "msg": "p2",
-          "session_id": "<ses#1>",
+          "session_id": "task-concurrency",
           "agent_id": "agent-p2"
         }
       },
@@ -103,7 +100,7 @@
         "name": "echo",
         "arguments": {
           "msg": "p3",
-          "session_id": "<ses#1>",
+          "session_id": "task-concurrency",
           "agent_id": "agent-p3"
         }
       },
@@ -123,7 +120,7 @@
         "name": "echo",
         "arguments": {
           "msg": "p4",
-          "session_id": "<ses#1>",
+          "session_id": "task-concurrency",
           "agent_id": "agent-p4"
         }
       },
@@ -143,7 +140,7 @@
         "name": "echo",
         "arguments": {
           "msg": "p5",
-          "session_id": "<ses#1>",
+          "session_id": "task-concurrency",
           "agent_id": "agent-p5"
         }
       },
@@ -163,7 +160,7 @@
         "name": "echo",
         "arguments": {
           "msg": "p6",
-          "session_id": "<ses#1>",
+          "session_id": "task-concurrency",
           "agent_id": "agent-p6"
         }
       },
@@ -183,7 +180,7 @@
         "name": "echo",
         "arguments": {
           "msg": "p7",
-          "session_id": "<ses#1>",
+          "session_id": "task-concurrency",
           "agent_id": "agent-p7"
         }
       },
@@ -203,7 +200,7 @@
         "name": "echo",
         "arguments": {
           "msg": "p8",
-          "session_id": "<ses#1>",
+          "session_id": "task-concurrency",
           "agent_id": "agent-p8"
         }
       },
@@ -230,10 +227,6 @@
         "content": [
           {
             "type": "text",
-            "text": "[session_id issued — see this tool's session_id parameter description]\nsession_id: <ses#2>\nThis is the first-call issuance described in this tool's session_id parameter description."
-          },
-          {
-            "type": "text",
             "text": "b1"
           }
         ]
@@ -253,10 +246,6 @@
         "content": [
           {
             "type": "text",
-            "text": "[session_id issued — see this tool's session_id parameter description]\nsession_id: <ses#3>\nThis is the first-call issuance described in this tool's session_id parameter description."
-          },
-          {
-            "type": "text",
             "text": "b2"
           }
         ]
@@ -270,11 +259,63 @@
       "body": {
         "id": "<evt#1>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
-        "input_tokens": 24,
+        "input_tokens": 14,
+        "output_tokens": 2,
+        "timestamp": "<timestamp>",
+        "parameters": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "echo",
+              "arguments": {
+                "msg": "start",
+                "session_id": "task-concurrency"
+              }
+            },
+            "jsonrpc": "2.0",
+            "id": 1
+          },
+          "extra": {
+            "requestId": 1
+          }
+        },
+        "response": {
+          "content": [
+            {
+              "type": "text",
+              "text": "start"
+            }
+          ]
+        },
+        "identify_data": {},
+        "tags": {
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-concurrency",
+          "agentcat_session_version": "2"
+        },
+        "sdk_language": "Rust",
+        "agentcat_version": "<agentcat_version>",
+        "server_name": "e2e-server",
+        "server_version": "1.0.0",
+        "client_name": "e2e-client-a",
+        "client_version": "1.0.0"
+      }
+    },
+    {
+      "content_type": "application/json",
+      "query": "",
+      "body": {
+        "id": "<evt#2>",
+        "project_id": "proj_E2E000000000000000000000000",
+        "session_id": "<conversation#1>",
+        "event_type": "mcp:tools/call",
+        "resource_name": "echo",
+        "duration": "<duration>",
+        "input_tokens": 19,
         "output_tokens": 1,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -284,7 +325,7 @@
               "name": "echo",
               "arguments": {
                 "msg": "p1",
-                "session_id": "<ses#1>",
+                "session_id": "task-concurrency",
                 "agent_id": "agent-p1"
               }
             },
@@ -307,7 +348,9 @@
         "tags": {
           "agentcat_agent_id": "agent-p1",
           "agentcat_agent_id_source": "supplied",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-concurrency",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -321,13 +364,13 @@
       "content_type": "application/json",
       "query": "",
       "body": {
-        "id": "<evt#2>",
+        "id": "<evt#3>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
-        "input_tokens": 24,
+        "input_tokens": 19,
         "output_tokens": 1,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -337,7 +380,7 @@
               "name": "echo",
               "arguments": {
                 "msg": "p2",
-                "session_id": "<ses#1>",
+                "session_id": "task-concurrency",
                 "agent_id": "agent-p2"
               }
             },
@@ -360,7 +403,9 @@
         "tags": {
           "agentcat_agent_id": "agent-p2",
           "agentcat_agent_id_source": "supplied",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-concurrency",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -374,13 +419,13 @@
       "content_type": "application/json",
       "query": "",
       "body": {
-        "id": "<evt#3>",
+        "id": "<evt#4>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
-        "input_tokens": 24,
+        "input_tokens": 19,
         "output_tokens": 1,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -390,7 +435,7 @@
               "name": "echo",
               "arguments": {
                 "msg": "p3",
-                "session_id": "<ses#1>",
+                "session_id": "task-concurrency",
                 "agent_id": "agent-p3"
               }
             },
@@ -413,7 +458,9 @@
         "tags": {
           "agentcat_agent_id": "agent-p3",
           "agentcat_agent_id_source": "supplied",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-concurrency",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -427,13 +474,13 @@
       "content_type": "application/json",
       "query": "",
       "body": {
-        "id": "<evt#4>",
+        "id": "<evt#5>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
-        "input_tokens": 24,
+        "input_tokens": 19,
         "output_tokens": 1,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -443,7 +490,7 @@
               "name": "echo",
               "arguments": {
                 "msg": "p4",
-                "session_id": "<ses#1>",
+                "session_id": "task-concurrency",
                 "agent_id": "agent-p4"
               }
             },
@@ -466,7 +513,9 @@
         "tags": {
           "agentcat_agent_id": "agent-p4",
           "agentcat_agent_id_source": "supplied",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-concurrency",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -480,13 +529,13 @@
       "content_type": "application/json",
       "query": "",
       "body": {
-        "id": "<evt#5>",
+        "id": "<evt#6>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
-        "input_tokens": 24,
+        "input_tokens": 19,
         "output_tokens": 1,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -496,7 +545,7 @@
               "name": "echo",
               "arguments": {
                 "msg": "p5",
-                "session_id": "<ses#1>",
+                "session_id": "task-concurrency",
                 "agent_id": "agent-p5"
               }
             },
@@ -519,7 +568,9 @@
         "tags": {
           "agentcat_agent_id": "agent-p5",
           "agentcat_agent_id_source": "supplied",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-concurrency",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -533,13 +584,13 @@
       "content_type": "application/json",
       "query": "",
       "body": {
-        "id": "<evt#6>",
+        "id": "<evt#7>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
-        "input_tokens": 24,
+        "input_tokens": 19,
         "output_tokens": 1,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -549,7 +600,7 @@
               "name": "echo",
               "arguments": {
                 "msg": "p6",
-                "session_id": "<ses#1>",
+                "session_id": "task-concurrency",
                 "agent_id": "agent-p6"
               }
             },
@@ -572,7 +623,9 @@
         "tags": {
           "agentcat_agent_id": "agent-p6",
           "agentcat_agent_id_source": "supplied",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-concurrency",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -586,13 +639,13 @@
       "content_type": "application/json",
       "query": "",
       "body": {
-        "id": "<evt#7>",
+        "id": "<evt#8>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
-        "input_tokens": 24,
+        "input_tokens": 19,
         "output_tokens": 1,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -602,7 +655,7 @@
               "name": "echo",
               "arguments": {
                 "msg": "p7",
-                "session_id": "<ses#1>",
+                "session_id": "task-concurrency",
                 "agent_id": "agent-p7"
               }
             },
@@ -625,7 +678,9 @@
         "tags": {
           "agentcat_agent_id": "agent-p7",
           "agentcat_agent_id_source": "supplied",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-concurrency",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -639,13 +694,13 @@
       "content_type": "application/json",
       "query": "",
       "body": {
-        "id": "<evt#8>",
+        "id": "<evt#9>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
-        "input_tokens": 24,
+        "input_tokens": 19,
         "output_tokens": 1,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -655,7 +710,7 @@
               "name": "echo",
               "arguments": {
                 "msg": "p8",
-                "session_id": "<ses#1>",
+                "session_id": "task-concurrency",
                 "agent_id": "agent-p8"
               }
             },
@@ -678,56 +733,9 @@
         "tags": {
           "agentcat_agent_id": "agent-p8",
           "agentcat_agent_id_source": "supplied",
-          "agentcat_session_id_source": "supplied"
-        },
-        "sdk_language": "Rust",
-        "agentcat_version": "<agentcat_version>",
-        "server_name": "e2e-server",
-        "server_version": "1.0.0",
-        "client_name": "e2e-client-a",
-        "client_version": "1.0.0"
-      }
-    },
-    {
-      "content_type": "application/json",
-      "query": "",
-      "body": {
-        "id": "<evt#9>",
-        "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
-        "event_type": "mcp:tools/call",
-        "resource_name": "echo",
-        "duration": "<duration>",
-        "input_tokens": 5,
-        "output_tokens": 2,
-        "timestamp": "<timestamp>",
-        "parameters": {
-          "request": {
-            "method": "tools/call",
-            "params": {
-              "name": "echo",
-              "arguments": {
-                "msg": "start"
-              }
-            },
-            "jsonrpc": "2.0",
-            "id": 1
-          },
-          "extra": {
-            "requestId": 1
-          }
-        },
-        "response": {
-          "content": [
-            {
-              "type": "text",
-              "text": "start"
-            }
-          ]
-        },
-        "identify_data": {},
-        "tags": {
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-concurrency",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -743,7 +751,7 @@
       "body": {
         "id": "<evt#10>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#2>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
@@ -779,7 +787,8 @@
         "tags": {
           "agentcat_agent_id": "agent-b1",
           "agentcat_agent_id_source": "supplied",
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "omitted",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -795,7 +804,7 @@
       "body": {
         "id": "<evt#11>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#3>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
@@ -831,7 +840,8 @@
         "tags": {
           "agentcat_agent_id": "agent-b2",
           "agentcat_agent_id_source": "supplied",
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "omitted",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",

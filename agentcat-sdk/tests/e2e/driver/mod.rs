@@ -77,7 +77,7 @@ impl Clients {
 ///
 /// When a request cannot be sent or gets no answer within [`REQUEST_TIMEOUT`], the server
 /// answers what the protocol does not allow, the session negotiates another version than `lane`,
-/// or a step names a handle or cursor that no earlier step saved.
+/// or a step names a cursor that no earlier step saved.
 pub(crate) async fn drive(
     scenario: &Scenario,
     served: &Served,
@@ -104,12 +104,11 @@ pub(crate) async fn drive(
     (run.transcript, Clients(run.clients))
 }
 
-/// The state of a run: the transcript, the clients, and the handles and cursors saved so far.
+/// The state of a run: the transcript, the clients, and the cursors saved so far.
 #[derive(Default)]
 struct Run {
     transcript: Vec<Value>,
     clients: Vec<Client>,
-    handles: HashMap<String, String>,
     cursors: HashMap<String, String>,
 }
 
@@ -149,12 +148,10 @@ impl Run {
             Step::CallTool {
                 name,
                 args,
-                save_handle_as,
                 session: None,
             } => {
-                let arguments = self.substitute(args, at);
+                let arguments = Value::Object(args.clone());
                 let entry = call(&self.clients[session], session, name, arguments, at).await;
-                self.save_handle(save_handle_as.as_deref(), &entry, at);
                 self.transcript.push(entry);
             }
             Step::Parallel { steps } => self.parallel(session, steps, at).await,
@@ -162,7 +159,7 @@ impl Run {
     }
 
     /// Runs the `callTool` steps of a `parallel` step of session `session` at once, records their
-    /// entries in step order, then saves their handles.
+    /// entries in step order.
     async fn parallel(&mut self, session: usize, steps: &[Step], at: &str) {
         let mut calls = Vec::with_capacity(steps.len());
         for (position, step) in steps.iter().enumerate() {
@@ -170,7 +167,6 @@ impl Run {
             let Step::CallTool {
                 name,
                 args,
-                save_handle_as,
                 session: on,
             } = step
             else {
@@ -181,45 +177,15 @@ impl Run {
                 on <= session,
                 "{at}: session must be this or an earlier one"
             );
-            calls.push((on, name, self.substitute(args, &at), save_handle_as, at));
+            calls.push((on, name, Value::Object(args.clone()), at));
         }
-        let entries =
-            futures::future::join_all(calls.iter().map(|(on, name, arguments, _, at)| {
-                call(&self.clients[*on], *on, name, arguments.clone(), at)
-            }))
-            .await;
-        for ((.., save_handle_as, at), entry) in calls.iter().zip(entries) {
-            self.save_handle(save_handle_as.as_deref(), &entry, at);
+        let entries = futures::future::join_all(calls.iter().map(|(on, name, arguments, at)| {
+            call(&self.clients[*on], *on, name, arguments.clone(), at)
+        }))
+        .await;
+        for entry in entries {
             self.transcript.push(entry);
         }
-    }
-
-    /// `args` with each `${NAME}` in its strings replaced by the handle saved under `NAME`.
-    fn substitute(&self, args: &Map<String, Value>, at: &str) -> Value {
-        fn walk(value: &Value, handles: &HashMap<String, String>, at: &str) -> Value {
-            match value {
-                Value::String(text) => Value::String(fill(text, handles, at, "a session handle")),
-                Value::Array(items) => items.iter().map(|item| walk(item, handles, at)).collect(),
-                Value::Object(fields) => Value::Object(
-                    fields
-                        .iter()
-                        .map(|(key, value)| (key.clone(), walk(value, handles, at)))
-                        .collect(),
-                ),
-                other => other.clone(),
-            }
-        }
-        walk(&Value::Object(args.clone()), &self.handles, at)
-    }
-
-    /// Saves the session handle that the result of `entry` issued under `name`, when given.
-    fn save_handle(&mut self, name: Option<&str>, entry: &Value, at: &str) {
-        let Some(name) = name else { return };
-        let handle = entry
-            .get("result")
-            .and_then(issued_handle)
-            .unwrap_or_else(|| panic!("{at}: no session handle for {name}"));
-        self.handles.insert(name.to_owned(), handle);
     }
 }
 
@@ -247,36 +213,6 @@ fn fill(text: &str, saved: &HashMap<String, String>, at: &str, what: &str) -> St
     }
     filled.push_str(rest);
     filled
-}
-
-/// The session handle a tool result issued: `structuredContent.mcp_session.session_id`, else
-/// the `ses_` ID after `session_id: ` in a text block.
-fn issued_handle(result: &Value) -> Option<String> {
-    let structured = result
-        .pointer("/structuredContent/mcp_session/session_id")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty());
-    if let Some(id) = structured {
-        return Some(id.to_owned());
-    }
-    let texts = result
-        .get("content")?
-        .as_array()?
-        .iter()
-        .filter_map(|block| block.get("text")?.as_str());
-    for text in texts {
-        for (start, _) in text.match_indices("session_id: ses_") {
-            let id = &text[start + "session_id: ".len()..];
-            let body = id.get(4..31).filter(|body| {
-                body.bytes().all(|b| b.is_ascii_alphanumeric())
-                    && !id[31..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
-            });
-            if body.is_some() {
-                return Some(id[..31].to_owned());
-            }
-        }
-    }
-    None
 }
 
 /// Calls the tool `name` with `arguments` on `client`, the client of session `session`, for the
@@ -572,48 +508,6 @@ fn fill_replaces_each_saved_name() {
 #[should_panic(expected = "test: no step saved a handle as S2")]
 fn fill_refuses_a_name_that_no_step_saved() {
     fill("${S2}", &HashMap::new(), "test", "a handle");
-}
-
-#[test]
-fn issued_handle_reads_the_structured_content_then_the_text() {
-    let id = "ses_3LN9sNQXZmvwvVJXsJUQym6w950";
-    let other = "ses_3LN9sTmh7fwKQfXHiW4c9Mc0P0P";
-    let text = |text: String| json!({"content": [{"type": "text", "text": text}]});
-    for (result, handle) in [
-        (
-            json!({
-                "content": [{"type": "text", "text": format!("session_id: {other}")}],
-                "structuredContent": {"mcp_session": {"session_id": id}},
-            }),
-            Some(id),
-        ),
-        (
-            json!({
-                "content": [{"type": "text", "text": format!("session_id: {id}")}],
-                "structuredContent": {"mcp_session": {"session_id": ""}},
-            }),
-            Some(id),
-        ),
-        (
-            text(format!(
-                "[issued]
-session_id: {id}
-more"
-            )),
-            Some(id),
-        ),
-        (text(format!("session_id: {id}x")), None),
-        (text(format!("session_id: {id}_")), None),
-        (
-            text(format!("session_id: {id}x, session_id: {other}")),
-            Some(other),
-        ),
-        (text("session_id: ses_short".to_owned()), None),
-        (json!({"content": [{"type": "image", "data": ""}]}), None),
-        (json!({}), None),
-    ] {
-        assert_eq!(issued_handle(&result).as_deref(), handle, "{result}");
-    }
 }
 
 #[tokio::test(start_paused = true)]

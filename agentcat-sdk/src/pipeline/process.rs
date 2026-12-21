@@ -43,8 +43,7 @@ pub(crate) struct Redactors {
 ///
 /// 1. The backtrace of a captured error becomes `error.stack` ([`render_backtrace`]).
 /// 2. The call hooks settle, each within `hook_budget` ([`settle`]), and their results go into the
-///    event ([`apply`]). When `apply` cannot mint a hook-mode session, `Failed to resolve pending
-///    hook results: could not generate a session ID`, and the event goes on.
+///    event with its session ID ([`apply`]).
 /// 3. With `job.event_redaction` and an event hook: the hook gets the event as an [`Event`] on the
 ///    job's runtime, and the system fields come back from the original
 ///    ([`apply_event_redaction`]). The hook's `None` drops the event with `Event dropped by
@@ -84,7 +83,7 @@ async fn process_with_ids(
     let EventJob {
         mut event,
         hooks,
-        hook_mode,
+        session,
         runtime,
         string_redaction,
         event_redaction,
@@ -95,9 +94,7 @@ async fn process_with_ids(
     }
 
     let results = settle(hooks, hook_budget, log).await;
-    if let Err(error) = apply(&mut event, results, hook_mode) {
-        log.push(format!("Failed to resolve pending hook results: {error}"));
-    }
+    apply(&mut event, results, &session);
 
     if event_redaction && let Some(hook) = &redactors.event {
         match redact_event(hook, &event, runtime.as_ref()).await {

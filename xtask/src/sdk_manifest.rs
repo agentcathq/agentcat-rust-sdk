@@ -24,7 +24,7 @@ pub fn check_preserve_order(manifest: &str) -> Result<(), String> {
     let missing = || {
         format!(
             "{SDK_MANIFEST}: the [dependencies] serde_json entry must have \
-             features = [\"preserve_order\"] (mcp_session stays the first key)"
+             features = [\"preserve_order\"] (injected parameters follow the tool's own)"
         )
     };
     let table = entry.as_table().ok_or_else(missing)?;

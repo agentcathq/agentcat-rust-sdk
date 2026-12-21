@@ -535,8 +535,8 @@ fn record(n: u64) -> CallRecord {
         started_at: UNIX_EPOCH + Duration::from_millis(n),
         duration_ms: n,
         resolution: HandleResolution {
-            session_id: format!("ses_{n}"),
             session_source: SessionSource::Supplied,
+            session_key: Some(format!("conv_{n}")),
             hook_mode: false,
             agent_id: Some(format!("agt_{n}")),
         },

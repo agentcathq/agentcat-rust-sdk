@@ -23,16 +23,13 @@
       "request": {
         "name": "echo",
         "arguments": {
-          "msg": "start"
+          "msg": "start",
+          "session_id": "task-custom-events"
         }
       },
       "result": {
         "resultType": "complete",
         "content": [
-          {
-            "type": "text",
-            "text": "[session_id issued — see this tool's session_id parameter description]\nsession_id: <ses#1>\nThis is the first-call issuance described in this tool's session_id parameter description."
-          },
           {
             "type": "text",
             "text": "start"
@@ -46,10 +43,10 @@
       "request": {
         "name": "emit_custom",
         "arguments": {
-          "session": "<ses#1>",
+          "session": "task-custom-events",
           "resource": "string-form",
           "message": "with a session",
-          "session_id": "<ses#1>"
+          "session_id": "task-custom-events"
         }
       },
       "result": {
@@ -71,7 +68,7 @@
           "session": "",
           "resource": "string-form-no-session",
           "message": "without a session",
-          "session_id": "<ses#1>"
+          "session_id": "task-custom-events"
         }
       },
       "result": {
@@ -90,10 +87,10 @@
       "request": {
         "name": "emit_custom_server",
         "arguments": {
-          "session": "<ses#1>",
+          "session": "task-custom-events",
           "resource": "server-form",
           "message": "with a session",
-          "session_id": "<ses#1>"
+          "session_id": "task-custom-events"
         }
       },
       "result": {
@@ -114,7 +111,7 @@
         "arguments": {
           "resource": "server-form-no-session",
           "message": "without a session",
-          "session_id": "<ses#1>"
+          "session_id": "task-custom-events"
         }
       },
       "result": {
@@ -133,7 +130,7 @@
       "request": {
         "name": "emit_custom_server",
         "arguments": {
-          "session": "<ses#1>",
+          "session": "task-custom-events",
           "resource": "server-form-tags",
           "tags": {
             "bad key!": "dropped",
@@ -142,7 +139,7 @@
             "multi": "line\nbreak",
             "kind": "custom"
           },
-          "session_id": "<ses#1>"
+          "session_id": "task-custom-events"
         }
       },
       "result": {
@@ -161,12 +158,12 @@
       "request": {
         "name": "emit_custom_server",
         "arguments": {
-          "session": "<ses#1>",
+          "session": "task-custom-events",
           "resource": "server-form-no-valid-tag",
           "tags": {
             "count": 5
           },
-          "session_id": "<ses#1>"
+          "session_id": "task-custom-events"
         }
       },
       "result": {
@@ -187,11 +184,11 @@
       "body": {
         "id": "<evt#1>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
-        "input_tokens": 5,
+        "input_tokens": 14,
         "output_tokens": 2,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -200,7 +197,8 @@
             "params": {
               "name": "echo",
               "arguments": {
-                "msg": "start"
+                "msg": "start",
+                "session_id": "task-custom-events"
               },
               "_meta": {
                 "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -227,7 +225,7 @@
             "requestInfo": {
               "headers": {
                 "accept": "application/json, text/event-stream",
-                "content-length": "289",
+                "content-length": "323",
                 "content-type": "application/json",
                 "host": "127.0.0.1:<port>",
                 "mcp-method": "tools/call",
@@ -249,7 +247,9 @@
         "identify_data": {},
         "tags": {
           "agentcat_protocol_version": "2026-07-28",
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-custom-events",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -265,11 +265,11 @@
       "body": {
         "id": "<evt#2>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "emit_custom",
         "duration": "<duration>",
-        "input_tokens": 42,
+        "input_tokens": 34,
         "output_tokens": 3,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -278,10 +278,10 @@
             "params": {
               "name": "emit_custom",
               "arguments": {
-                "session": "<ses#1>",
+                "session": "task-custom-events",
                 "resource": "string-form",
                 "message": "with a session",
-                "session_id": "<ses#1>"
+                "session_id": "task-custom-events"
               },
               "_meta": {
                 "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -308,7 +308,7 @@
             "requestInfo": {
               "headers": {
                 "accept": "application/json, text/event-stream",
-                "content-length": "425",
+                "content-length": "399",
                 "content-type": "application/json",
                 "host": "127.0.0.1:<port>",
                 "mcp-method": "tools/call",
@@ -330,7 +330,9 @@
         "identify_data": {},
         "tags": {
           "agentcat_protocol_version": "2026-07-28",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-custom-events",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -346,7 +348,7 @@
       "body": {
         "id": "<evt#3>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "task-custom-events",
         "event_type": "agentcat:custom",
         "resource_name": "string-form",
         "timestamp": "<timestamp>",
@@ -365,11 +367,11 @@
       "body": {
         "id": "<evt#4>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "emit_custom",
         "duration": "<duration>",
-        "input_tokens": 37,
+        "input_tokens": 33,
         "output_tokens": 3,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -381,7 +383,7 @@
                 "session": "",
                 "resource": "string-form-no-session",
                 "message": "without a session",
-                "session_id": "<ses#1>"
+                "session_id": "task-custom-events"
               },
               "_meta": {
                 "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -408,7 +410,7 @@
             "requestInfo": {
               "headers": {
                 "accept": "application/json, text/event-stream",
-                "content-length": "408",
+                "content-length": "395",
                 "content-type": "application/json",
                 "host": "127.0.0.1:<port>",
                 "mcp-method": "tools/call",
@@ -430,7 +432,9 @@
         "identify_data": {},
         "tags": {
           "agentcat_protocol_version": "2026-07-28",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-custom-events",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -465,11 +469,11 @@
       "body": {
         "id": "<evt#6>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "emit_custom_server",
         "duration": "<duration>",
-        "input_tokens": 42,
+        "input_tokens": 34,
         "output_tokens": 3,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -478,10 +482,10 @@
             "params": {
               "name": "emit_custom_server",
               "arguments": {
-                "session": "<ses#1>",
+                "session": "task-custom-events",
                 "resource": "server-form",
                 "message": "with a session",
-                "session_id": "<ses#1>"
+                "session_id": "task-custom-events"
               },
               "_meta": {
                 "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -508,7 +512,7 @@
             "requestInfo": {
               "headers": {
                 "accept": "application/json, text/event-stream",
-                "content-length": "432",
+                "content-length": "406",
                 "content-type": "application/json",
                 "host": "127.0.0.1:<port>",
                 "mcp-method": "tools/call",
@@ -530,7 +534,9 @@
         "identify_data": {},
         "tags": {
           "agentcat_protocol_version": "2026-07-28",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-custom-events",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -546,7 +552,7 @@
       "body": {
         "id": "<evt#7>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "task-custom-events",
         "event_type": "agentcat:custom",
         "resource_name": "server-form",
         "duration": "<duration>",
@@ -570,11 +576,11 @@
       "body": {
         "id": "<evt#8>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "emit_custom_server",
         "duration": "<duration>",
-        "input_tokens": 33,
+        "input_tokens": 29,
         "output_tokens": 3,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -585,7 +591,7 @@
               "arguments": {
                 "resource": "server-form-no-session",
                 "message": "without a session",
-                "session_id": "<ses#1>"
+                "session_id": "task-custom-events"
               },
               "_meta": {
                 "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -612,7 +618,7 @@
             "requestInfo": {
               "headers": {
                 "accept": "application/json, text/event-stream",
-                "content-length": "402",
+                "content-length": "389",
                 "content-type": "application/json",
                 "host": "127.0.0.1:<port>",
                 "mcp-method": "tools/call",
@@ -634,7 +640,9 @@
         "identify_data": {},
         "tags": {
           "agentcat_protocol_version": "2026-07-28",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-custom-events",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -674,11 +682,11 @@
       "body": {
         "id": "<evt#10>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "emit_custom_server",
         "duration": "<duration>",
-        "input_tokens": 71,
+        "input_tokens": 63,
         "output_tokens": 3,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -687,7 +695,7 @@
             "params": {
               "name": "emit_custom_server",
               "arguments": {
-                "session": "<ses#1>",
+                "session": "task-custom-events",
                 "resource": "server-form-tags",
                 "tags": {
                   "bad key!": "dropped",
@@ -696,7 +704,7 @@
                   "multi": "line\nbreak",
                   "kind": "custom"
                 },
-                "session_id": "<ses#1>"
+                "session_id": "task-custom-events"
               },
               "_meta": {
                 "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -723,7 +731,7 @@
             "requestInfo": {
               "headers": {
                 "accept": "application/json, text/event-stream",
-                "content-length": "534",
+                "content-length": "508",
                 "content-type": "application/json",
                 "host": "127.0.0.1:<port>",
                 "mcp-method": "tools/call",
@@ -745,7 +753,9 @@
         "identify_data": {},
         "tags": {
           "agentcat_protocol_version": "2026-07-28",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-custom-events",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -761,7 +771,7 @@
       "body": {
         "id": "<evt#11>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "task-custom-events",
         "event_type": "agentcat:custom",
         "resource_name": "server-form-tags",
         "duration": "<duration>",
@@ -787,11 +797,11 @@
       "body": {
         "id": "<evt#12>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "emit_custom_server",
         "duration": "<duration>",
-        "input_tokens": 43,
+        "input_tokens": 36,
         "output_tokens": 3,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -800,12 +810,12 @@
             "params": {
               "name": "emit_custom_server",
               "arguments": {
-                "session": "<ses#1>",
+                "session": "task-custom-events",
                 "resource": "server-form-no-valid-tag",
                 "tags": {
                   "count": 5
                 },
-                "session_id": "<ses#1>"
+                "session_id": "task-custom-events"
               },
               "_meta": {
                 "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -832,7 +842,7 @@
             "requestInfo": {
               "headers": {
                 "accept": "application/json, text/event-stream",
-                "content-length": "437",
+                "content-length": "411",
                 "content-type": "application/json",
                 "host": "127.0.0.1:<port>",
                 "mcp-method": "tools/call",
@@ -854,7 +864,9 @@
         "identify_data": {},
         "tags": {
           "agentcat_protocol_version": "2026-07-28",
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-custom-events",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -870,7 +882,7 @@
       "body": {
         "id": "<evt#13>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "task-custom-events",
         "event_type": "agentcat:custom",
         "resource_name": "server-form-no-valid-tag",
         "duration": "<duration>",

@@ -441,9 +441,13 @@ async fn hook_mode_resolution_is_provisional() {
         json!({"msg": "hi", "session_id": "start", "agent_id": "opus|t|abcde"}),
     )
     .await;
-    assert_eq!(texts(&result), ["hi"], "no mint-back text");
+    assert_eq!(
+        texts(&result),
+        ["hi"],
+        "the result reaches the client unchanged"
+    );
     let record = only_record(&sink);
-    assert_eq!(record.resolution.session_id, "");
+    assert_eq!(record.resolution.session_key, None);
     assert_eq!(record.resolution.session_source, SessionSource::Hook);
     assert!(record.resolution.hook_mode);
     assert_eq!(record.tags["agentcat_session_id_source"], "hook");
@@ -451,7 +455,7 @@ async fn hook_mode_resolution_is_provisional() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn hook_mode_mirror_has_only_agent_id() {
+async fn hook_mode_structured_result_is_unchanged() {
     let (client, _sink) = serve(hook_mode_options()).await;
     let result = call(
         &client,
@@ -460,11 +464,7 @@ async fn hook_mode_mirror_has_only_agent_id() {
     )
     .await;
     let structured = result.structured_content.expect("structured content");
-    assert_eq!(
-        structured["mcp_session"],
-        json!({"agent_id": "opus|t|abcde"})
-    );
-    assert_eq!(structured["msg"], "hi");
+    assert_eq!(structured, json!({"msg": "hi"}), "no mcp_session");
     client.cancel().await.unwrap();
 }
 

@@ -125,6 +125,7 @@ pub fn agentcat_sdk::Options::enable_tool_call_context(self, bool) -> Self
 pub fn agentcat_sdk::Options::enable_tracing(self, bool) -> Self
 pub fn agentcat_sdk::Options::event_properties<F, Fut>(self, F) -> Self where F: core::ops::function::Fn(agentcat_sdk::ToolCall) -> Fut + core::marker::Send + core::marker::Sync + 'static, Fut: core::future::future::Future<Output = core::result::Result<core::option::Option<serde_json::map::Map<alloc::string::String, serde_json::value::Value>>, agentcat_sdk::HookError>> + core::marker::Send + 'static
 pub fn agentcat_sdk::Options::event_tags<F, Fut>(self, F) -> Self where F: core::ops::function::Fn(agentcat_sdk::ToolCall) -> Fut + core::marker::Send + core::marker::Sync + 'static, Fut: core::future::future::Future<Output = core::result::Result<core::option::Option<serde_json::map::Map<alloc::string::String, serde_json::value::Value>>, agentcat_sdk::HookError>> + core::marker::Send + 'static
+pub fn agentcat_sdk::Options::get_more_tools_security_schemes(self, impl core::iter::traits::collect::IntoIterator<Item = agentcat_sdk::SecurityScheme>) -> Self
 pub fn agentcat_sdk::Options::identify<F, Fut>(self, F) -> Self where F: core::ops::function::Fn(agentcat_sdk::ToolCall) -> Fut + core::marker::Send + core::marker::Sync + 'static, Fut: core::future::future::Future<Output = core::result::Result<core::option::Option<agentcat_sdk::UserIdentity>, agentcat_sdk::HookError>> + core::marker::Send + 'static
 pub fn agentcat_sdk::Options::log_destination(self, agentcat_sdk::LogDestination) -> Self
 pub fn agentcat_sdk::Options::redact_event<F, Fut>(self, F) -> Self where F: core::ops::function::Fn(agentcat_sdk::Event) -> Fut + core::marker::Send + core::marker::Sync + 'static, Fut: core::future::future::Future<Output = core::result::Result<core::option::Option<agentcat_sdk::Event>, agentcat_sdk::HookError>> + core::marker::Send + 'static
@@ -136,6 +137,18 @@ impl core::default::Default for agentcat_sdk::Options
 pub fn agentcat_sdk::Options::default() -> Self
 impl core::fmt::Debug for agentcat_sdk::Options
 pub fn agentcat_sdk::Options::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct agentcat_sdk::SecurityScheme(_)
+impl agentcat_sdk::SecurityScheme
+pub fn agentcat_sdk::SecurityScheme::noauth() -> Self
+pub fn agentcat_sdk::SecurityScheme::oauth2<I, S>(I) -> Self where I: core::iter::traits::collect::IntoIterator<Item = S>, S: core::convert::Into<alloc::string::String>
+impl core::clone::Clone for agentcat_sdk::SecurityScheme
+pub fn agentcat_sdk::SecurityScheme::clone(&self) -> Self
+impl core::cmp::Eq for agentcat_sdk::SecurityScheme
+impl core::cmp::PartialEq for agentcat_sdk::SecurityScheme
+pub fn agentcat_sdk::SecurityScheme::eq(&self, &Self) -> bool
+impl core::fmt::Debug for agentcat_sdk::SecurityScheme
+pub fn agentcat_sdk::SecurityScheme::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for agentcat_sdk::SecurityScheme
 pub struct agentcat_sdk::ToolCall
 impl agentcat_sdk::ToolCall
 pub fn agentcat_sdk::ToolCall::arguments(&self) -> core::option::Option<&rmcp::model::JsonObject>

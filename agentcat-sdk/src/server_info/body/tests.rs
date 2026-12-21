@@ -175,7 +175,7 @@ fn an_empty_page_gets_no_tool() {
 
 #[test]
 fn a_server_that_lists_its_own_get_more_tools_keeps_each_one_without_report_missing() {
-    let own: Tool = serde_json::from_value(get_more_tools_descriptor()).unwrap();
+    let own: Tool = serde_json::from_value(get_more_tools_descriptor(None)).unwrap();
     let lists = Lists {
         tool_pages: vec![vec![own.clone()], vec![own]],
         ..Lists::default()

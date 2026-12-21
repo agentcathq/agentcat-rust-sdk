@@ -2455,7 +2455,7 @@
         {
           "id": "<evt>",
           "projectId": "proj_queue",
-          "sessionId": "<minted>",
+          "sessionId": null,
           "timestamp": "2026-10-23T11:59:59.250Z",
           "duration": 750,
           "inputTokens": 5,
@@ -2494,13 +2494,13 @@
           "clientName": "queue-client",
           "clientVersion": "2.0.0",
           "tags": {
-            "agentcat_session_id_source": "minted"
+            "agentcat_session_id_source": "omitted"
           }
         }
       ],
       "delays": [],
       "logs": [
-        "Successfully sent event <evt> | mcp:tools/call | session <minted> | proj_queue | 750 ms | anonymous"
+        "Successfully sent event <evt> | mcp:tools/call | session  | proj_queue | 750 ms | anonymous"
       ]
     },
     {
@@ -2560,7 +2560,7 @@
         {
           "id": "<evt>",
           "projectId": "proj_queue",
-          "sessionId": "<minted>",
+          "sessionId": null,
           "timestamp": "2026-10-23T11:59:59.250Z",
           "duration": 750,
           "inputTokens": 5,
@@ -2599,14 +2599,14 @@
           "clientName": "queue-client",
           "clientVersion": "2.0.0",
           "tags": {
-            "agentcat_session_id_source": "minted"
+            "agentcat_session_id_source": "omitted"
           }
         }
       ],
       "delays": [],
       "logs": [
         "resolve_session_id hook error: Error: no session here",
-        "Successfully sent event <evt> | mcp:tools/call | session <minted> | proj_queue | 750 ms | anonymous"
+        "Successfully sent event <evt> | mcp:tools/call | session  | proj_queue | 750 ms | anonymous"
       ]
     },
     {
@@ -2675,7 +2675,7 @@
         {
           "id": "<evt>",
           "projectId": "proj_queue",
-          "sessionId": "<minted>",
+          "sessionId": null,
           "timestamp": "2026-10-23T11:59:59.250Z",
           "duration": 750,
           "inputTokens": 5,
@@ -2714,7 +2714,7 @@
           "clientName": "queue-client",
           "clientVersion": "2.0.0",
           "tags": {
-            "agentcat_session_id_source": "minted"
+            "agentcat_session_id_source": "omitted"
           }
         }
       ],
@@ -2724,7 +2724,7 @@
         "Warning: identify hook did not settle within 30000ms; publishing event without it",
         "Warning: event_tags hook did not settle within 30000ms; publishing event without it",
         "Warning: event_properties hook did not settle within 30000ms; publishing event without it",
-        "Successfully sent event <evt> | mcp:tools/call | session <minted> | proj_queue | 750 ms | anonymous"
+        "Successfully sent event <evt> | mcp:tools/call | session  | proj_queue | 750 ms | anonymous"
       ]
     },
     {

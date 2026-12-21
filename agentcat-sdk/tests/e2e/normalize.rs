@@ -38,6 +38,11 @@ struct Rule {
 /// The normalizations, applied in this order.
 const RULES: &[Rule] = &[
     Rule {
+        path: "$.events[*].body",
+        reason: "the session ID of a conversation is derived with the UTC date of the event",
+        rewrite: replace_conversation_session,
+    },
+    Rule {
         path: "$.**",
         reason: "the SDK mints evt_ and ses_ IDs from the clock and random bytes",
         rewrite: replace_ids,
@@ -401,6 +406,25 @@ fn ksuid_seconds(text: &str) -> Option<u64> {
     Some(u64::from(u32::from_be_bytes([a, b, c, d])))
 }
 
+/// In an event body whose tags hold `agentcat_session_key` (the session of a conversation value), a
+/// `ses_` `session_id` becomes `<conversation#n>`: the same ID gets the same placeholder. Other
+/// derived IDs (hook mode) do not depend on the date and stay.
+fn replace_conversation_session(value: &mut Value, placeholders: &mut Placeholders) {
+    let Value::Object(body) = value else { return };
+    let keyed = body
+        .get("tags")
+        .and_then(|tags| tags.get("agentcat_session_key"))
+        .is_some();
+    if !keyed {
+        return;
+    }
+    if let Some(Value::String(session)) = body.get_mut("session_id")
+        && session.starts_with("ses_")
+    {
+        *session = placeholders.of("conversation", session);
+    }
+}
+
 /// An ISO 8601 UTC timestamp with whole seconds or milliseconds becomes `<timestamp>`.
 fn replace_timestamp(value: &mut Value, _: &mut Placeholders) {
     if value.as_str().is_some_and(is_utc_timestamp) {
@@ -519,6 +543,23 @@ fn minted_ids_get_placeholders_and_derived_ones_stay() {
 }
 
 #[test]
+fn conversation_sessions_get_placeholders() {
+    let session = "ses_2d3ykafzYwGnkMqnex3Bf5k5Uyd";
+    let mut document = json!({"events": [
+        {"body": {"session_id": session, "tags": {"agentcat_session_key": "fix-login-bug"}}},
+        {"body": {"session_id": session, "tags": {"agentcat_session_key": "fix-login-bug"}}},
+        {"body": {"session_id": session, "tags": {"agentcat_session_id_source": "hook"}}},
+    ]});
+    normalize(&mut document, &mut Placeholders::numbered());
+    let expected = json!({"events": [
+        {"body": {"session_id": "<conversation#1>", "tags": {"agentcat_session_key": "fix-login-bug"}}},
+        {"body": {"session_id": "<conversation#1>", "tags": {"agentcat_session_key": "fix-login-bug"}}},
+        {"body": {"session_id": session, "tags": {"agentcat_session_id_source": "hook"}}},
+    ]});
+    assert_eq!(document, expected);
+}
+
+#[test]
 fn derived_ids_are_those_before_march_2024() {
     assert!(derived("ses_2d3ykafzYwGnkMqnex3Bf5k5Uyd"));
     assert!(!derived("ses_2d3ykafzYwGnkMqnex3Bf5k5Uye"));
@@ -530,7 +571,7 @@ fn clock_and_port_values_get_placeholders() {
     let mut document = json!({"events": [{"body": {
         "timestamp": "2026-10-29T14:24:23.948Z",
         "duration": 3,
-        "tags": {"team": "core", "agentcat_session_id_source": "minted"},
+        "tags": {"team": "core", "agentcat_session_id_source": "supplied"},
         "parameters": {"extra": {
             "sessionId": "eecb4dfc",
             "requestInfo": {
@@ -543,7 +584,7 @@ fn clock_and_port_values_get_placeholders() {
     let expected = json!({"events": [{"body": {
         "timestamp": "<timestamp>",
         "duration": "<duration>",
-        "tags": {"agentcat_session_id_source": "minted", "team": "core"},
+        "tags": {"agentcat_session_id_source": "supplied", "team": "core"},
         "parameters": {"extra": {
             "sessionId": "<http-session#1>",
             "requestInfo": {

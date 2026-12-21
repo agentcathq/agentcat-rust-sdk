@@ -15,7 +15,7 @@
 //! - The tool name, the request with its arguments, the result, and how long the call took.
 //! - The intent of the call: the text that the agent sends in the `context` parameter (see
 //!   [What agents see](#what-agents-see)).
-//! - The session: an ID that ties together the calls of one task.
+//! - The session: an ID that ties together the calls of one conversation.
 //! - The actor: the user that your [`identify`](Options::identify) hook names.
 //! - The error, when the call fails: an error result, a JSON-RPC error, a panic of the tool, or a
 //!   call that was cancelled before it completed.
@@ -291,41 +291,33 @@
 //!
 //! - Each tool gets a `context` parameter, in which the agent says why it calls the tool. The SDK
 //!   records this text as the intent of the call.
-//! - Each tool gets a `session_id` parameter, which ties the calls of one task together.
+//! - Each tool gets a `session_id` parameter, which ties the calls of one conversation together.
 //! - With [`enable_agent_tracking`](Options::enable_agent_tracking) on, each tool gets an
 //!   `agent_id` parameter, in which the agent names itself.
 //! - The list gets one more tool, `get_more_tools`, through which agents report a tool that they
-//!   miss.
+//!   miss. It has the title `Get More Tools`. When your tools declare `_meta.securitySchemes`
+//!   (some clients read the sign-in and the OAuth scopes of each tool from it), set
+//!   [`get_more_tools_security_schemes`](Options::get_more_tools_security_schemes) to the schemes
+//!   of your least privileged tool. Without that option, `get_more_tools` copies the schemes when
+//!   all of your tools declare the same ones.
 //!
 //! A tool that declares its own parameter with one of these names keeps it, and the SDK does not
 //! add its own. Before your tool runs, the SDK removes the parameters that it added from the
 //! arguments, so your tool never sees them. The table of [Options](#options) names the setter of
 //! each change.
 //!
-//! ## The first call of a task
+//! The SDK adds nothing to the results of your tools and does not change their output schemas.
 //!
-//! The first call of a task sends `session_id` as `start`, or sends no `session_id`. The SDK then
-//! issues a new session ID, which starts with `ses_`. It puts a text block before the content of
-//! the tool's own result. The block begins `[session_id issued` and holds the line
-//! `session_id: ses_...`. The agent sends that ID in every later call of the task, and the SDK
-//! records those calls in the same session.
+//! ## Sessions
 //!
-//! A client or a test that reads the first content block of a first call gets this block, not
-//! the content of the tool. An error result gets the block too. A JSON-RPC error
-//! (`Err(ErrorData)`) has no content, so it gets no block.
+//! The agent sends one `session_id` value for the whole conversation, such as `fix-login-bug`.
+//! The SDK derives the `ses_` session ID from that value, your project ID, the identified user
+//! (when [`identify`](Options::identify) resolves one) and the UTC date, so every server instance
+//! gives the same ID. A conversation that crosses UTC midnight becomes two sessions. A call with
+//! no value has no session ID, and `AgentCat` assigns the session.
 //!
-//! A `session_id` that is neither `start` nor a valid `ses_` ID gets a text block that begins
-//! `[session_id unrecognized`. The call then has no session.
-//!
-//! When a tool declares an output schema, the SDK adds an `mcp_session` property to the schema. A
-//! structured result of that tool then gets `mcp_session` as its first key. It holds the session
-//! ID, the agent ID when the agent sent one, and a status.
-//!
-//! To turn this off, set a [`resolve_session_id`](Options::resolve_session_id) hook. The hook
-//! then decides the session of each call, the tools get no `session_id` parameter, and the
-//! results get no text block. The SDK derives the session ID from the value of the hook and your
-//! project ID, so the same value always gives the same session. When the hook returns `None`, the
-//! call gets a new session ID that the agent never learns.
+//! To pick the sessions yourself, set a [`resolve_session_id`](Options::resolve_session_id) hook.
+//! The tools then get no `session_id` parameter.
 //!
 //! # Options
 //!
@@ -356,7 +348,8 @@
 //! | [`enable_tracing`](Options::enable_tracing) | `true`: the SDK records calls, and tools get `session_id` |
 //! | [`enable_agent_tracking`](Options::enable_agent_tracking) | `false`: tools get no `agent_id` |
 //! | [`enable_report_missing`](Options::enable_report_missing) | `true`: the list gets `get_more_tools` |
-//! | [`resolve_session_id`](Options::resolve_session_id) | none: the SDK issues the session IDs |
+//! | [`get_more_tools_security_schemes`](Options::get_more_tools_security_schemes) | none: `get_more_tools` copies the security schemes that all tools share |
+//! | [`resolve_session_id`](Options::resolve_session_id) | none: the SDK derives the session ID from the `session_id` value |
 //! | [`identify`](Options::identify) | none: calls have no actor |
 //! | [`event_tags`](Options::event_tags) | none |
 //! | [`event_properties`](Options::event_properties) | none |
@@ -628,9 +621,10 @@
 //!   `tokio::runtime::Builder` needs `enable_time` or `enable_all`.
 //! - The SDK does not support the `local` feature of `rmcp`. It spawns the hooks as `Send` tasks
 //!   on the tokio runtime of the call.
-//! - The SDK turns on the `preserve_order` feature of `serde_json`, so that `mcp_session` stays
-//!   the first key of a result. Cargo turns a feature on for the whole build, so every
-//!   `serde_json::Map` in your program keeps the order of insertion and does not sort its keys.
+//! - The SDK turns on the `preserve_order` feature of `serde_json`, so that the injected parameters
+//!   follow the tool's own parameters and your schemas keep their key order. Cargo turns a feature
+//!   on for the whole build, so every `serde_json::Map` in your program keeps the order of
+//!   insertion and does not sort its keys.
 //! - When another crate in your build turns on the `arbitrary_precision` or the `float_roundtrip`
 //!   feature of `serde_json`, Cargo turns it on for the SDK too. These features change how
 //!   `serde_json` reads and writes numbers. Without them, `serde_json` can read some decimals (for
@@ -721,7 +715,7 @@ mod wire;
 pub use capture::capture_error;
 pub use client::{AgentCat, track};
 pub use config::env::{AGENTCAT_API_URL, AGENTCAT_ENABLED, AGENTCAT_PROJECT_ID, MCPCAT_API_URL};
-pub use config::{HookError, LogDestination, Options, UserIdentity};
+pub use config::{HookError, LogDestination, Options, SecurityScheme, UserIdentity};
 pub use context::CallContext;
 pub use custom::CustomEvent;
 pub use error::Error;

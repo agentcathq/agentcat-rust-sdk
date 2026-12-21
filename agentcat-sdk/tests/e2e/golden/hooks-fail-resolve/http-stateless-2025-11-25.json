@@ -34,7 +34,7 @@
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -55,7 +55,7 @@
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -87,7 +87,7 @@
               "properties": {
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "$schema": "http://json-schema.org/draft-07/schema#",
@@ -104,7 +104,7 @@
               "properties": {
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "$schema": "http://json-schema.org/draft-07/schema#",
@@ -124,7 +124,7 @@
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -151,7 +151,7 @@
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -176,7 +176,7 @@
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -214,7 +214,7 @@
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -270,7 +270,7 @@
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -282,13 +282,14 @@
           },
           {
             "name": "get_more_tools",
-            "description": "Check for additional tools whenever your task might benefit from specialized capabilities - even if existing tools could work as a fallback.",
+            "title": "Get More Tools",
+            "description": "If you've hit a dead-end with the current tools available, you may check to see if more tools are available and might have been hidden to improve your experience or optimize context windows.",
             "inputSchema": {
               "type": "object",
               "properties": {
                 "context": {
                   "type": "string",
-                  "description": "A description of your goal and what kind of tool would help accomplish it."
+                  "description": "What kind of tool you're looking for and how it would assist you in completing your task"
                 }
               },
               "required": [
@@ -420,7 +421,7 @@
       "body": {
         "id": "<evt#1>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
@@ -463,7 +464,7 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted",
+          "agentcat_session_id_source": "omitted",
           "team": "core"
         },
         "sdk_language": "Rust",
@@ -478,7 +479,7 @@
       "body": {
         "id": "<evt#2>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#2>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
@@ -521,7 +522,7 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted",
+          "agentcat_session_id_source": "omitted",
           "team": "core"
         },
         "sdk_language": "Rust",
@@ -536,7 +537,7 @@
       "body": {
         "id": "<evt#3>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#3>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "is_error": true,
         "error": {
@@ -584,7 +585,7 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted",
+          "agentcat_session_id_source": "omitted",
           "team": "core"
         },
         "sdk_language": "Rust",
@@ -599,7 +600,7 @@
       "body": {
         "id": "<evt#4>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#4>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
@@ -642,7 +643,7 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted",
+          "agentcat_session_id_source": "omitted",
           "team": "core"
         },
         "sdk_language": "Rust",
@@ -657,7 +658,7 @@
       "body": {
         "id": "<evt#5>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#5>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
@@ -700,7 +701,7 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted",
+          "agentcat_session_id_source": "omitted",
           "team": "core"
         },
         "sdk_language": "Rust",

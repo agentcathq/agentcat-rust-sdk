@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use axum::http::{Method, StatusCode};
 
 use super::client::{EventStream, json_rpc_message};
-use super::judge::{event_type, issued_session_id, resource_name};
+use super::judge::{event_type, resource_name};
 use super::mock::{PUBLISH_PATH, Recorded, SERVER_INFO_PATH};
 use super::sandbox::is_loopback_url;
 use super::*;
@@ -44,6 +44,8 @@ fn tool_publish(tool: &str, project: &str, received: Instant) -> Recorded {
         "project_id": project,
         "event_type": "mcp:tools/call",
         "resource_name": tool,
+        "session_id": "ses_1",
+        "tags": {"agentcat_session_key": SESSION_VALUE},
     });
     request(Method::POST, PUBLISH_PATH, &body.to_string(), received)
 }
@@ -65,98 +67,85 @@ fn result(texts: &[&str], is_error: bool) -> Value {
     json!({"content": content, "isError": is_error})
 }
 
+/// The text block that the SDK put before the result of a first call before 2.3.
 const ISSUED: &str = "[session_id issued: ses_2abcDEF_9 — pass it back]\nsession_id: ses_2abcDEF_9";
 
 #[test]
-fn the_first_call_issues_a_session_and_keeps_the_result() {
+fn a_result_is_the_tool_text_alone() {
     let calls = STDIO.calls();
-    let mut session = None;
-    let failures = judge_call(&calls[0], &result(&[ISSUED, "5"], false), &mut session);
-    assert_eq!(failures, Vec::<String>::new());
-    assert_eq!(session.as_deref(), Some("ses_2abcDEF_9"));
-    let failures = judge_call(&calls[1], &result(&["hello"], false), &mut session);
-    assert_eq!(failures, Vec::<String>::new());
-}
-
-#[test]
-fn a_first_call_whose_session_block_replaces_the_result_fails() {
-    let calls = STDIO.calls();
-    let mut session = None;
-    let failures = judge_call(&calls[0], &result(&[ISSUED], false), &mut session);
     assert_eq!(
-        failures,
-        [r#"add returned [] (isError false), expected "5" (isError false)"#]
+        judge_call(&calls[0], &result(&["5"], false)),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        judge_call(&calls[1], &result(&["hello"], false)),
+        Vec::<String>::new()
     );
 }
 
 #[test]
-fn a_first_call_that_issues_no_session_id_fails_once() {
+fn a_result_with_a_session_block_fails() {
     let calls = STDIO.calls();
-    let mut session = None;
-    let failures = judge_call(&calls[0], &result(&["5"], false), &mut session);
-    assert_eq!(
-        failures,
-        [r#"the first call (add) did not issue a session ID: "5""#]
+    let failures = judge_call(&calls[0], &result(&[ISSUED, "5"], false));
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(
+        failures[0].starts_with("add returned [\"[session_id issued"),
+        "{failures:?}"
     );
-    // The later calls send no session ID and are judged on their first block.
-    assert_eq!(session.as_deref(), Some(""));
-    assert!(!call_arguments(&calls[1], session.as_deref()).contains_key("session_id"));
-    let failures = judge_call(&calls[1], &result(&["hello"], false), &mut session);
-    assert_eq!(failures, Vec::<String>::new());
 }
 
 #[test]
 fn a_wrong_text_or_is_error_fails() {
     let calls = HOOKS.calls();
-    let mut session = Some("ses_1".to_owned());
-    let failures = judge_call(
-        &calls[2],
-        &result(&["the record does not exist"], false),
-        &mut session,
-    );
+    let failures = judge_call(&calls[2], &result(&["the record does not exist"], false));
     assert_eq!(
         failures,
         [
             r#"fail returned "the record does not exist" (isError false), expected "the record does not exist" (isError true)"#
         ]
     );
-    let failures = judge_call(&calls[0], &result(&["5", "extra"], false), &mut session);
+    let failures = judge_call(&calls[0], &result(&["5", "extra"], false));
     assert_eq!(
         failures,
         [r#"add returned ["5","extra"] (isError false), expected "5" (isError false)"#]
     );
-    let failures = judge_call(
-        &calls[2],
-        &result(&["the record does not exist"], true),
-        &mut session,
-    );
+    let failures = judge_call(&calls[2], &result(&["the record does not exist"], true));
     assert_eq!(failures, Vec::<String>::new());
 }
 
 #[test]
-fn a_session_id_is_the_ses_word_after_the_mark() {
-    assert_eq!(issued_session_id(ISSUED).as_deref(), Some("ses_2abcDEF_9"));
+fn every_call_sends_the_context_and_the_session_value() {
+    let calls = STDIO.calls();
+    for call in &calls {
+        let arguments = call_arguments(call);
+        assert_eq!(arguments["context"], "Checking the example");
+        assert_eq!(arguments["session_id"], SESSION_VALUE);
+    }
     assert_eq!(
-        issued_session_id("session_id: ses_ no; session_id: ses_x1").as_deref(),
-        Some("ses_x1")
+        Value::Object(call_arguments(&calls[0])),
+        json!({"a": 2, "b": 3, "context": "Checking the example", "session_id": SESSION_VALUE})
     );
-    assert_eq!(issued_session_id("session_id: ses_"), None);
-    assert_eq!(issued_session_id("session_id: abc"), None);
-    assert_eq!(issued_session_id("5"), None);
 }
 
 #[test]
-fn every_call_sends_the_context_and_later_ones_the_session() {
+fn tool_call_publishes_share_one_derived_session_with_the_key() {
+    let now = Instant::now();
     let calls = STDIO.calls();
-    let first = call_arguments(&calls[0], None);
     assert_eq!(
-        Value::Object(first),
-        json!({"a": 2, "b": 3, "context": "Checking the example"})
+        judge_publishes(&plain_publishes(now), &calls, None),
+        Vec::<String>::new()
     );
-    let later = call_arguments(&calls[1], Some("ses_1"));
+    let mut publishes = plain_publishes(now);
+    publishes[1].body["session_id"] = json!("ses_2");
+    publishes[2].body["session_id"] = Value::Null;
+    publishes[2].body["tags"] = json!({});
     assert_eq!(
-        Value::Object(later),
-        json!({"text": "hello", "context": "Checking the example", "session_id": "ses_1"})
+        judge_publishes(&publishes, &calls, None),
+        [
+            "add: the session ID is null",
+            r#"add: the tag agentcat_session_key is null, expected "examples-check-task""#,
+            r#"the calls of one conversation have different session IDs: ["ses_1","ses_2"]"#,
+        ]
     );
 }
 

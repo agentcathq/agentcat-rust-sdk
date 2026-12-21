@@ -11,9 +11,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
-use super::{HookResults, apply, settle};
+use super::{HookResults, PendingSession, apply, settle};
 use crate::config::{HookError, UserIdentity};
-use crate::handles::{derive_session_id, is_valid_session_id};
+use crate::handles::{derive_conversation_session_id, derive_session_id};
 use crate::hooks::PendingHooks;
 use crate::pipeline::EventObject;
 use crate::test_support::json::object;
@@ -89,7 +89,7 @@ async fn settled_hooks_apply_in_the_documented_order() {
     assert_eq!(log, Vec::<String>::new());
 
     let mut event = call_event("", json!({"agentcat_session_id_source": "hook"}));
-    apply(&mut event, results, true).expect("a derived session needs no minting");
+    apply(&mut event, results, &PendingSession::Hook);
     let expected = json!({
         "id": "",
         "sessionId": derive_session_id("customer-abc", Some("proj_1")),
@@ -150,8 +150,8 @@ async fn hanging_hook_is_aborted_after_budget() {
 
 /// A hook that panics gives the background-failure line with the panic's message and no value; the
 /// other hooks still apply. A panicking `resolve_session_id` (a panic anywhere in the hook's code
-/// happens inside its task, since the code runs when the task is first polled) leaves hook mode to
-/// mint a session, as a contained failure does. The panic also prints through the process panic
+/// happens inside its task, since the code runs when the task is first polled) leaves the event
+/// without a session ID and with the source `omitted`, as a contained failure does. The panic also prints through the process panic
 /// hook.
 #[tokio::test]
 async fn panicking_hook_logs_and_publishes_without_it() {
@@ -174,12 +174,11 @@ async fn panicking_hook_logs_and_publishes_without_it() {
     assert_eq!(results.identity, None);
 
     let mut event = call_event("", json!({"agentcat_session_id_source": "hook"}));
-    apply(&mut event, results, true).expect("minting works");
-    let session = event["sessionId"].as_str().expect("a session");
-    assert!(is_valid_session_id(session), "{session}");
+    apply(&mut event, results, &PendingSession::Hook);
+    assert_eq!(event["sessionId"], json!(""));
     assert_eq!(
         event["tags"],
-        json!({"agentcat_session_id_source": "minted"})
+        json!({"agentcat_session_id_source": "omitted"})
     );
     assert_eq!(event.get("identifyActorGivenId"), None);
     assert_eq!(event["identifyActorData"], json!({}));
@@ -203,7 +202,7 @@ async fn unset_and_null_hooks_change_nothing() {
     assert_eq!(log, Vec::<String>::new());
     let mut event = call_event("ses_1", json!({"agentcat_session_id_source": "supplied"}));
     let before = event.clone();
-    apply(&mut event, results, false).expect("no session step");
+    apply(&mut event, results, &PendingSession::Settled);
     assert_eq!(
         wire::stringify(&Value::Object(event)),
         wire::stringify(&Value::Object(before))
@@ -267,24 +266,23 @@ fn sdk_tags_win_collisions() {
         )),
         ..HookResults::default()
     };
-    apply(&mut event, results, false).expect("no session step");
+    apply(&mut event, results, &PendingSession::Settled);
     assert_eq!(
         wire::stringify(&event["tags"]),
         r#"{"agentcat_session_id_source":"supplied","env":"test"}"#
     );
 }
 
-/// In hook mode a missing hook value mints a session with the `minted` source; outside hook mode
-/// the session stays as the call resolved it.
+/// In hook mode a missing hook value gives no session ID and the `omitted` source, and nothing is
+/// random; outside hook mode the session stays as the call resolved it.
 #[test]
-fn hook_mode_without_value_mints() {
+fn hook_mode_without_value_omits_the_session() {
     let mut event = call_event("", json!({"agentcat_session_id_source": "hook"}));
-    apply(&mut event, HookResults::default(), true).expect("minting works");
-    let session = event["sessionId"].as_str().expect("a session");
-    assert!(is_valid_session_id(session), "{session}");
+    apply(&mut event, HookResults::default(), &PendingSession::Hook);
+    assert_eq!(event["sessionId"], json!(""));
     assert_eq!(
         event["tags"],
-        json!({"agentcat_session_id_source": "minted"})
+        json!({"agentcat_session_id_source": "omitted"})
     );
     assert_eq!(
         keys(&event),
@@ -292,13 +290,74 @@ fn hook_mode_without_value_mints() {
         "no key moves"
     );
 
-    let mut untouched = call_event("", json!({"agentcat_session_id_source": "invalid"}));
-    apply(&mut untouched, HookResults::default(), false).expect("no session step");
+    let mut untouched = call_event("", json!({"agentcat_session_id_source": "omitted"}));
+    apply(
+        &mut untouched,
+        HookResults::default(),
+        &PendingSession::Settled,
+    );
     assert_eq!(untouched["sessionId"], json!(""));
     assert_eq!(
         untouched["tags"],
-        json!({"agentcat_session_id_source": "invalid"})
+        json!({"agentcat_session_id_source": "omitted"})
     );
+}
+
+/// A conversation value becomes the session ID once the identity settles: the hash of the value,
+/// the event's project, the identified user's given ID and the UTC day of the event's timestamp.
+/// The tags stay as the call wrote them.
+#[test]
+fn conversation_session_uses_the_settled_actor_and_the_event_day() {
+    let tags = json!({"agentcat_session_id_source": "supplied", "agentcat_session_version": "2"});
+    let pending = PendingSession::Conversation("fix-login-bug".to_owned());
+
+    let mut anonymous = call_event("", tags.clone());
+    apply(&mut anonymous, HookResults::default(), &pending);
+    assert_eq!(
+        anonymous["sessionId"],
+        json!(derive_conversation_session_id(
+            "fix-login-bug",
+            Some("proj_1"),
+            None,
+            "2026-10-23"
+        ))
+    );
+    assert_eq!(anonymous["tags"], tags);
+
+    let mut identified = call_event("", tags.clone());
+    let results = HookResults {
+        identity: Some(UserIdentity::new("user-1")),
+        ..HookResults::default()
+    };
+    apply(&mut identified, results, &pending);
+    assert_eq!(
+        identified["sessionId"],
+        json!(derive_conversation_session_id(
+            "fix-login-bug",
+            Some("proj_1"),
+            Some("user-1"),
+            "2026-10-23"
+        ))
+    );
+    assert_ne!(identified["sessionId"], anonymous["sessionId"]);
+    assert_eq!(identified["identifyActorGivenId"], json!("user-1"));
+
+    // An empty given ID and an empty project count as none; the day is the UTC date of the
+    // timestamp, so the last millisecond of a day and the first of the next one differ.
+    let mut late = call_event("", tags.clone());
+    late.insert("projectId".to_owned(), json!(""));
+    late.insert("timestamp".to_owned(), json!("2026-12-21T23:59:59.999Z"));
+    let results = HookResults {
+        identity: Some(UserIdentity::new("")),
+        ..HookResults::default()
+    };
+    apply(&mut late, results, &pending);
+    assert_eq!(late["sessionId"], json!("ses_2bTpVmIFpy1xoPHmjaKvUicFz9r"));
+    let mut early = call_event("", tags);
+    early.insert("projectId".to_owned(), json!(""));
+    early.insert("timestamp".to_owned(), json!("2026-12-22T00:00:00.000Z"));
+    apply(&mut early, HookResults::default(), &pending);
+    assert_ne!(early["sessionId"], late["sessionId"]);
 }
 
 // ------------------------------------------------------------------- queue.json hooks:* cases
@@ -315,9 +374,8 @@ const APPLIED: [(&str, &str); 6] = [
 
 /// Runs the `queue.json` case `name`: its hook outcomes settle under [`BUDGET`] and apply to its
 /// event. The log lines must be the fixture's, as `queue::expected_logs` gives them, and each field
-/// of [`APPLIED`] must be the one of the fixture's first request; a minted session (`<minted>`)
-/// must be a valid session ID with the `minted` source. A case without a request checks only the
-/// logs.
+/// of [`APPLIED`] must be the one of the fixture's first request. A case without a request checks
+/// only the logs.
 async fn check_hook_case(name: &str) {
     let case = queue::case(name);
     let hooks = case["hooks"].as_object().expect("hooks");
@@ -328,7 +386,12 @@ async fn check_hook_case(name: &str) {
     let results = settle(queue::pending_of(name, hooks), BUDGET, &mut log).await;
     assert_eq!(log, queue::expected_logs(&case), "{name}: logs");
 
-    apply(&mut event, results, hook_mode).expect("minting works");
+    let session = if hook_mode {
+        PendingSession::Hook
+    } else {
+        PendingSession::Settled
+    };
+    apply(&mut event, results, &session);
     let Some(request) = case["requests"]
         .as_array()
         .and_then(|requests| requests.first())
@@ -338,16 +401,6 @@ async fn check_hook_case(name: &str) {
     for (wire, key) in APPLIED {
         let context = format!("{name}: {wire}");
         match (event.get(key), request.get(wire)) {
-            (Some(Value::String(session)), Some(Value::String(minted)))
-                if key == "sessionId" && minted == "<minted>" =>
-            {
-                assert!(is_valid_session_id(session), "{context}: {session}");
-                assert_eq!(
-                    event["tags"]["agentcat_session_id_source"],
-                    json!("minted"),
-                    "{context}"
-                );
-            }
             (Some(Value::String(session)), Some(Value::Null)) if key == "sessionId" => {
                 assert_eq!(session, "", "{context}");
             }

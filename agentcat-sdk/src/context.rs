@@ -12,7 +12,7 @@ use crate::event::ClientIdentity;
 /// The tracked call a tool is running in. The SDK puts one into the request context of every tool
 /// call it passes to the handler, so a tool can take it as an `Extension<CallContext>` (rmcp's
 /// `rmcp::handler::server::common::Extension`) next to its parameters. A call the SDK does not
-/// trace (tracing off, no session ID could be issued, or `AGENTCAT_ENABLED` turned the SDK off)
+/// trace (tracing off, or `AGENTCAT_ENABLED` turned the SDK off)
 /// gets one too, with no session and no agent.
 ///
 /// ```no_run
@@ -63,12 +63,16 @@ impl CallContext {
         self
     }
 
-    /// The session ID the call belongs to: the one the agent sent, or the one the SDK issued for
-    /// this call. `None` when the call has no session: the agent sent a value this server did not
-    /// issue, the tool declares its own `session_id` parameter, or the SDK does not trace the
-    /// call. Also always `None` with a
+    /// The session ID of the call: the ID that the SDK derives from the `session_id` value the
+    /// agent sent, the project ID and the UTC date of the call. The SDK knows it before the tool
+    /// runs only when no [`identify`](crate::Options::identify) hook is set, because the
+    /// identified user is part of the ID and that hook settles after the call starts.
+    ///
+    /// `None` when the agent sent no usable `session_id` (the event then has no session ID and
+    /// `AgentCat` assigns the session), when an `identify` hook is set, when the tool declares its
+    /// own `session_id` parameter, when the SDK does not trace the call, and always with a
     /// [`resolve_session_id`](crate::Options::resolve_session_id) hook set: the hook decides the
-    /// session after the call starts, so the context has none.
+    /// session after the call starts.
     pub fn session_id(&self) -> Option<&str> {
         (!self.session_id.is_empty()).then_some(self.session_id.as_str())
     }

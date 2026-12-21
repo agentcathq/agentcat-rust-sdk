@@ -10,54 +10,28 @@ use crate::wire;
 /// The cases of functions, each named after the function it pins; every other case is a
 /// constant, named after the constant.
 const FUNCTION_CASES: [&str; 3] = [
-    "mint_back_session_line",
     "get_more_tools_descriptor",
+    "get_more_tools_descriptor_with_schemes",
     "get_more_tools_result",
 ];
 
-/// Every constant of the crate, by its fixture name.
-const CONSTANTS: [(&str, &str); 26] = [
+/// Every text constant of the crate, by its fixture name.
+const CONSTANTS: [(&str, &str); 19] = [
     (
         "DEFAULT_CONTEXT_PARAMETER_DESCRIPTION",
         DEFAULT_CONTEXT_PARAMETER_DESCRIPTION,
     ),
     ("AGENTCAT_CUSTOM_EVENT_TYPE", AGENTCAT_CUSTOM_EVENT_TYPE),
     ("SESSION_ID_PARAM_DESCRIPTION", SESSION_ID_PARAM_DESCRIPTION),
-    ("SESSION_ID_PARAM_PATTERN", SESSION_ID_PARAM_PATTERN),
     ("SESSION_START_SENTINEL", SESSION_START_SENTINEL),
     ("AGENT_ID_PARAM_DESCRIPTION", AGENT_ID_PARAM_DESCRIPTION),
-    ("MINT_BACK_HEADER_ISSUED", MINT_BACK_HEADER_ISSUED),
-    ("MINT_BACK_ISSUED_BODY", MINT_BACK_ISSUED_BODY),
-    (
-        "MINT_BACK_HEADER_UNRECOGNIZED",
-        MINT_BACK_HEADER_UNRECOGNIZED,
-    ),
-    ("MINT_BACK_UNRECOGNIZED_BODY", MINT_BACK_UNRECOGNIZED_BODY),
-    ("MCP_SESSION_KEY", MCP_SESSION_KEY),
-    (
-        "MCP_SESSION_FIELD_DESCRIPTION",
-        MCP_SESSION_FIELD_DESCRIPTION,
-    ),
-    (
-        "MCP_SESSION_FIELD_DESCRIPTION_HOOK_MODE",
-        MCP_SESSION_FIELD_DESCRIPTION_HOOK_MODE,
-    ),
-    (
-        "MCP_SESSION_SESSION_ID_DESCRIPTION",
-        MCP_SESSION_SESSION_ID_DESCRIPTION,
-    ),
-    (
-        "MCP_SESSION_AGENT_ID_DESCRIPTION",
-        MCP_SESSION_AGENT_ID_DESCRIPTION,
-    ),
-    (
-        "MCP_SESSION_STATUS_DESCRIPTION",
-        MCP_SESSION_STATUS_DESCRIPTION,
-    ),
     ("META_CLIENT_INFO_KEY", META_CLIENT_INFO_KEY),
     ("META_PROTOCOL_VERSION_KEY", META_PROTOCOL_VERSION_KEY),
     ("AGENTCAT_TAG_AGENT_ID", AGENTCAT_TAG_AGENT_ID),
     ("AGENTCAT_TAG_SESSION_SOURCE", AGENTCAT_TAG_SESSION_SOURCE),
+    ("AGENTCAT_TAG_SESSION_VERSION", AGENTCAT_TAG_SESSION_VERSION),
+    ("AGENTCAT_SESSION_VERSION", AGENTCAT_SESSION_VERSION),
+    ("AGENTCAT_TAG_SESSION_KEY", AGENTCAT_TAG_SESSION_KEY),
     ("AGENTCAT_TAG_AGENT_SOURCE", AGENTCAT_TAG_AGENT_SOURCE),
     (
         "AGENTCAT_TAG_PROTOCOL_VERSION",
@@ -65,9 +39,13 @@ const CONSTANTS: [(&str, &str); 26] = [
     ),
     ("AGENTCAT_TAG_MRTR", AGENTCAT_TAG_MRTR),
     ("GET_MORE_TOOLS_NAME", GET_MORE_TOOLS_NAME),
+    ("GET_MORE_TOOLS_TITLE", GET_MORE_TOOLS_TITLE),
     ("SESSION_ID_PARAM", SESSION_ID_PARAM),
     ("AGENT_ID_PARAM", AGENT_ID_PARAM),
 ];
+
+/// Every number constant of the crate, by its fixture name.
+const NUMBER_CONSTANTS: [(&str, u64); 1] = [("SESSION_ID_MIN_LENGTH", SESSION_ID_MIN_LENGTH)];
 
 /// The cases of `constants.json`, read once for the whole test binary.
 fn cases() -> &'static [Map<String, Value>] {
@@ -94,6 +72,9 @@ fn every_constant_equals_its_fixture_value() {
     for (name, actual) in CONSTANTS {
         assert_same_json_text(&Value::from(actual), &expected(name), name);
     }
+    for (name, actual) in NUMBER_CONSTANTS {
+        assert_same_json_text(&Value::from(actual), &expected(name), name);
+    }
 }
 
 #[test]
@@ -105,11 +86,16 @@ fn every_fixture_constant_is_a_crate_constant() {
         .collect();
     for name in &plain {
         assert!(
-            CONSTANTS.iter().any(|(c, _)| c == name),
+            CONSTANTS.iter().any(|(c, _)| c == name)
+                || NUMBER_CONSTANTS.iter().any(|(c, _)| c == name),
             "{name}: the fixture holds a constant that the crate lacks"
         );
     }
-    for (name, _) in CONSTANTS {
+    let names = CONSTANTS
+        .iter()
+        .map(|(name, _)| *name)
+        .chain(NUMBER_CONSTANTS.iter().map(|(name, _)| *name));
+    for name in names {
         assert!(
             plain.iter().any(|p| p == name),
             "{name}: no fixture constant of that name"
@@ -118,27 +104,28 @@ fn every_fixture_constant_is_a_crate_constant() {
 }
 
 #[test]
-fn mint_back_session_line_is_pinned() {
-    let case = case("mint_back_session_line");
-    let input = case["input"].as_str().unwrap_or_else(|| {
+fn get_more_tools_descriptor_is_pinned() {
+    assert_same_json_text(
+        &get_more_tools_descriptor(None),
+        &expected("get_more_tools_descriptor"),
+        "get_more_tools_descriptor",
+    );
+}
+
+/// With security schemes, the descriptor declares them as `_meta.securitySchemes`, its last key.
+#[test]
+fn get_more_tools_descriptor_with_schemes_is_pinned() {
+    let case = case("get_more_tools_descriptor_with_schemes");
+    let schemes = case["input"].as_array().unwrap_or_else(|| {
         panic!(
-            "mint_back_session_line: input is not a string: {:?}",
+            "get_more_tools_descriptor_with_schemes: input is not an array: {:?}",
             case["input"]
         )
     });
     assert_same_json_text(
-        &Value::from(mint_back_session_line(input)),
+        &get_more_tools_descriptor(Some(schemes)),
         &case["value"],
-        "mint_back_session_line",
-    );
-}
-
-#[test]
-fn get_more_tools_descriptor_is_pinned() {
-    assert_same_json_text(
-        &get_more_tools_descriptor(),
-        &expected("get_more_tools_descriptor"),
-        "get_more_tools_descriptor",
+        "get_more_tools_descriptor_with_schemes",
     );
 }
 

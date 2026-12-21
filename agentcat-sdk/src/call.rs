@@ -1,14 +1,13 @@
 //! The pure parts of a tool call: stripping the injected arguments before the customer's handler
-//! runs, the mint-back text and its structured mirror, the `get_more_tools` call and the shapes of
-//! the `error` of an event. `call/tests.rs` checks them against `tests/vectors/call.json` and
+//! runs, the `get_more_tools` call and the shapes of the `error` of an event. `call/tests.rs` checks them against `tests/vectors/call.json` and
 //! `tests/vectors/call_cases.json`. [`run`] puts them together into the pipeline that
 //! `Tracked::call_tool` runs.
 use rmcp::model::{CallToolResult, ContentBlock, ErrorCode, ErrorData, JsonObject};
 use serde_json::{Map, Value};
 
 use crate::constants::{
-    AGENT_ID_PARAM, GET_MORE_TOOLS_NAME, GET_MORE_TOOLS_RESULT_TEXT, MCP_SESSION_KEY,
-    SESSION_ID_PARAM, report_missing_log_line,
+    AGENT_ID_PARAM, GET_MORE_TOOLS_NAME, GET_MORE_TOOLS_RESULT_TEXT, SESSION_ID_PARAM,
+    report_missing_log_line,
 };
 use crate::inject::{CONTEXT_PARAM, ToolEntry};
 use crate::wire;
@@ -49,39 +48,6 @@ pub(crate) fn strip_arguments(
         .filter(|(key, _)| !names.contains(&key.as_str()))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect()
-}
-
-/// Puts the mint-back `text` first in the content of `result`, for any result, error results
-/// (`is_error`) too. An rmcp result always has a list for `content`.
-pub(crate) fn prepend_mint_back(result: &mut CallToolResult, text: String) {
-    result.content.insert(0, ContentBlock::text(text));
-}
-
-/// Mirrors the structured `mint` into `structured` as `mcp_session`, when `structured` is an
-/// object without its own `mcp_session` key: the customer's value wins, and an array, a string, a
-/// number, `null` or no value at all stays as it is.
-///
-/// The new object holds `mcp_session` and the keys of `structured`, in the order of
-/// [`wire::own_entries`]: the array-index keys ascending, then `mcp_session`, then the other keys
-/// in their order.
-pub(crate) fn mirror_mint_back(structured: &mut Option<Value>, mint: Map<String, Value>) {
-    let Some(Value::Object(body)) = structured else {
-        return;
-    };
-    if body.contains_key(MCP_SESSION_KEY) {
-        return;
-    }
-    let mut spread = Map::with_capacity(body.len() + 1);
-    spread.insert(MCP_SESSION_KEY.to_owned(), Value::Object(mint));
-    spread.append(body);
-    let order: Vec<String> = wire::own_entries(&spread)
-        .map(|(key, _)| key.clone())
-        .collect();
-    for key in order {
-        if let Some(value) = spread.remove(&key) {
-            body.insert(key, value);
-        }
-    }
 }
 
 /// The `error` of an event whose tool returned the error result `result`: the text blocks joined

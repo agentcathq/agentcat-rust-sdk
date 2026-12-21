@@ -9,8 +9,10 @@ use serde_json::{Map, Value};
 use tokio::runtime::Handle;
 
 use super::{CallRecord, redact_extra};
+use crate::handles::SessionSource;
 use crate::hooks::PendingHooks;
 use crate::pipeline::EventObject;
+use crate::pipeline::settle::PendingSession;
 use crate::wire;
 
 #[cfg(test)]
@@ -36,8 +38,8 @@ pub(crate) struct EventJob {
     pub(crate) event: EventObject,
     /// The customer hooks of the call, settled at stage 0.
     pub(crate) hooks: PendingHooks,
-    /// Whether the session comes from the `resolve_session_id` hook.
-    pub(crate) hook_mode: bool,
+    /// How stage 0 settles the session ID.
+    pub(crate) session: PendingSession,
     /// The runtime of the customer's redaction hooks.
     pub(crate) runtime: Option<Handle>,
     /// Whether the string-redaction hook runs on the event (tool calls only).
@@ -53,7 +55,7 @@ impl fmt::Debug for EventJob {
         f.debug_struct("EventJob")
             .field("event", &debug_redacted(&self.event))
             .field("hooks", &self.hooks)
-            .field("hook_mode", &self.hook_mode)
+            .field("session", &self.session)
             .field("runtime", &self.runtime.is_some())
             .field("string_redaction", &self.string_redaction)
             .field("event_redaction", &self.event_redaction)
@@ -74,7 +76,8 @@ fn debug_redacted(event: &EventObject) -> EventObject {
 /// The event of the tool call `record` for the project `project_id`, with the keys in this order
 /// and a key absent where the record has no value:
 ///
-/// `id` (`""` until the queue gives the event its ID), `sessionId` (`""` without a session),
+/// `id` (`""` until the queue gives the event its ID), `sessionId` (`""` until stage 0 settles
+/// it, and without a session),
 /// `projectId`, `eventType` (`mcp:tools/call`), `timestamp` (the start of the call as
 /// [`wire::iso_millis`] writes it), `duration`, `inputTokens`, `outputTokens`, `sdkLanguage`
 /// (`Rust`), `agentcatVersion` (the crate version), `serverName`, `serverVersion`, `clientName`,
@@ -84,8 +87,10 @@ fn debug_redacted(event: &EventObject) -> EventObject {
 /// SDK's tags). `identifyActorGivenId`, `identifyActorName` and `properties` come from the hooks
 /// ([`apply`](crate::pipeline::settle::apply)).
 ///
-/// The job takes the record's hooks, runtime and backtrace, and the hook mode of its resolution
-/// (the one source of the hook mode), with both redaction stages on.
+/// The job takes the record's hooks, runtime and backtrace, and the [`PendingSession`] of its
+/// resolution: [`PendingSession::Hook`] in hook mode (the resolution is the one source of the hook
+/// mode), [`PendingSession::Conversation`] with the session key of a call whose agent sent a
+/// conversation value, and [`PendingSession::Settled`] otherwise. Both redaction stages are on.
 pub(crate) fn from_call(record: CallRecord, project_id: &str) -> EventJob {
     let CallRecord {
         started_at,
@@ -119,7 +124,7 @@ pub(crate) fn from_call(record: CallRecord, project_id: &str) -> EventJob {
         }
     };
     put("id", Some(text("")));
-    put("sessionId", Some(Value::String(resolution.session_id)));
+    put("sessionId", Some(text("")));
     put("projectId", Some(text(project_id)));
     put("eventType", Some(text(TOOL_CALL_EVENT_TYPE)));
     put(
@@ -150,11 +155,28 @@ pub(crate) fn from_call(record: CallRecord, project_id: &str) -> EventJob {
     EventJob {
         event,
         hooks: pending,
-        hook_mode: resolution.hook_mode,
+        session: pending_session(
+            resolution.hook_mode,
+            resolution.session_source,
+            resolution.session_key,
+        ),
         runtime,
         string_redaction: true,
         event_redaction: true,
         backtrace,
+    }
+}
+
+/// The [`PendingSession`] of a call's resolution (see [`from_call`]).
+fn pending_session(
+    hook_mode: bool,
+    source: SessionSource,
+    session_key: Option<String>,
+) -> PendingSession {
+    match (hook_mode, source, session_key) {
+        (true, _, _) => PendingSession::Hook,
+        (false, SessionSource::Supplied, Some(key)) => PendingSession::Conversation(key),
+        _ => PendingSession::Settled,
     }
 }
 

@@ -13,8 +13,8 @@
 //!       "client": { "name": "client-a", "version": "1.0.0" },
 //!       "steps": [
 //!         { "op": "listTools" },
-//!         { "op": "callTool", "name": "echo", "args": { "msg": "hi" }, "saveHandleAs": "S1" },
-//!         { "op": "callTool", "name": "echo", "args": { "msg": "again", "session_id": "${S1}" } }
+//!         { "op": "callTool", "name": "echo", "args": { "msg": "hi", "session_id": "fix-login-bug" } },
+//!         { "op": "callTool", "name": "echo", "args": { "msg": "again", "session_id": "fix-login-bug" } }
 //!       ]
 //!     }
 //!   ]
@@ -29,11 +29,10 @@
 //!   events can share a millisecond (see `normalize`). Without it, the events are in time order.
 //! - Each session is a new client connection; its steps run in order.
 //! - Steps: `listTools` lists one page (`cursor`, the page to list; `saveCursorAs`, a name for the
-//!   result's `nextCursor`); `callTool` calls the tool `name` with `args` (`saveHandleAs`, a name
-//!   for the session handle the result issues); `parallel` runs its `callTool` steps at once, each
-//!   on the client of `session` (the index of this or an earlier session; default this one).
-//! - `${NAME}` in a `callTool` argument is the handle saved under `NAME`, and in a `cursor` the
-//!   saved cursor.
+//!   result's `nextCursor`); `callTool` calls the tool `name` with `args`, as written; `parallel`
+//!   runs its `callTool` steps at once, each on the client of `session` (the index of this or an
+//!   earlier session; default this one).
+//! - `${NAME}` in a `cursor` is the cursor saved under `NAME`.
 use std::path::PathBuf;
 
 use serde::Deserialize;
@@ -112,8 +111,6 @@ pub(crate) enum Step {
         name: String,
         #[serde(default)]
         args: Map<String, Value>,
-        /// The name under which the session handle the result issues is saved.
-        save_handle_as: Option<String>,
         /// Inside a `parallel` step only: the index of the session whose client runs the call.
         session: Option<usize>,
     },
