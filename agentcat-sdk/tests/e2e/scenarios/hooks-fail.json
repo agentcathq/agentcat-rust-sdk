@@ -11,16 +11,16 @@
       "client": { "name": "e2e-client-a", "version": "1.0.0" },
       "steps": [
         { "op": "listTools" },
-        { "op": "callTool", "name": "echo", "args": { "msg": "first" }, "saveHandleAs": "S1" },
-        { "op": "callTool", "name": "echo", "args": { "msg": "second", "session_id": "${S1}" } },
-        { "op": "callTool", "name": "boom", "args": { "session_id": "${S1}" } }
+        { "op": "callTool", "name": "echo", "args": { "msg": "first", "session_id": "task-hooks-fail" } },
+        { "op": "callTool", "name": "echo", "args": { "msg": "second", "session_id": "task-hooks-fail" } },
+        { "op": "callTool", "name": "boom", "args": { "session_id": "task-hooks-fail" } }
       ]
     },
     {
       "client": { "name": "e2e-client-b", "version": "2.0.0" },
       "steps": [
-        { "op": "callTool", "name": "echo", "args": { "msg": "other session" }, "saveHandleAs": "S2" },
-        { "op": "callTool", "name": "echo", "args": { "msg": "other session again", "session_id": "${S2}" } }
+        { "op": "callTool", "name": "echo", "args": { "msg": "other session", "session_id": "task-hooks-fail-2" } },
+        { "op": "callTool", "name": "echo", "args": { "msg": "other session again", "session_id": "task-hooks-fail-2" } }
       ]
     }
   ]

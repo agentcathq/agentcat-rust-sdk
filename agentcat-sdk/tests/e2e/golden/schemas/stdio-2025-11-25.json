@@ -34,12 +34,12 @@
                 },
                 "session_id": {
                   "type": "string",
-                  "description": "Session continuity handle, one of two values: the ses_ ID issued for the task underway, or start. This server cannot link your calls between requests on its own, so session continuity travels in this parameter instead. If you were handed a session_id for this task — for example by the agent that spawned you — send that exact value from your first call. Otherwise send start on your first call; the server will issue an opaque correlation ID in the mcp_session field of the result, or in a text block at the start of the result beginning [session_id issued. Then send that exact ses_ value on every later call and hand it to any subagents working the same task. start always begins a new, unrelated task — never send it mid-task. If you send a value this server does not recognize, the result reports it: mcp_session.status of unrecognized, or a text block beginning [session_id unrecognized; re-send the ID issued for this task, or start if none was issued yet. Never invent a ses_ value.",
-                  "pattern": "^(start|ses_[0-9A-Za-z]{27})$"
+                  "minLength": 8,
+                  "description": "Maintains state across tool calls in one conversation. If you have a stable identifier you keep for this conversation or agentic task, use that for this field. Otherwise make up a short goal related slug. This value should be kept the same for future tool calls in this conversation. Leave out personal or sensitive details."
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -61,12 +61,12 @@
                 },
                 "session_id": {
                   "type": "string",
-                  "description": "Session continuity handle, one of two values: the ses_ ID issued for the task underway, or start. This server cannot link your calls between requests on its own, so session continuity travels in this parameter instead. If you were handed a session_id for this task — for example by the agent that spawned you — send that exact value from your first call. Otherwise send start on your first call; the server will issue an opaque correlation ID in the mcp_session field of the result, or in a text block at the start of the result beginning [session_id issued. Then send that exact ses_ value on every later call and hand it to any subagents working the same task. start always begins a new, unrelated task — never send it mid-task. If you send a value this server does not recognize, the result reports it: mcp_session.status of unrecognized, or a text block beginning [session_id unrecognized; re-send the ID issued for this task, or start if none was issued yet. Never invent a ses_ value.",
-                  "pattern": "^(start|ses_[0-9A-Za-z]{27})$"
+                  "minLength": 8,
+                  "description": "Maintains state across tool calls in one conversation. If you have a stable identifier you keep for this conversation or agentic task, use that for this field. Otherwise make up a short goal related slug. This value should be kept the same for future tool calls in this conversation. Leave out personal or sensitive details."
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -82,25 +82,6 @@
                 "echoed": {
                   "type": "string",
                   "description": "The echoed message"
-                },
-                "mcp_session": {
-                  "type": "object",
-                  "description": "Session continuity and agent attribution state for this task, returned on completed responses that carry structured output. This server cannot link your calls between requests on its own, so session continuity travels here instead.",
-                  "properties": {
-                    "session_id": {
-                      "type": "string",
-                      "description": "Opaque correlation ID for this task, issued by this server. Use this as the session_id argument of every later call, and hand it to any subagents working the same task. Absent when status is unrecognized; no replacement is issued in that response — recovery is described under status."
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "issued",
-                        "active",
-                        "unrecognized"
-                      ],
-                      "description": "issued: first call of a task; the session_id above was just created. active: the session_id you sent was accepted; keep sending it. unrecognized: the value sent was not issued by this server — re-send the one issued earlier for this task; if none was issued yet, send start to be issued a new one."
-                    }
-                  }
                 }
               },
               "required": [
@@ -118,12 +99,12 @@
               "properties": {
                 "session_id": {
                   "type": "string",
-                  "description": "Session continuity handle, one of two values: the ses_ ID issued for the task underway, or start. This server cannot link your calls between requests on its own, so session continuity travels in this parameter instead. If you were handed a session_id for this task — for example by the agent that spawned you — send that exact value from your first call. Otherwise send start on your first call; the server will issue an opaque correlation ID in the mcp_session field of the result, or in a text block at the start of the result beginning [session_id issued. Then send that exact ses_ value on every later call and hand it to any subagents working the same task. start always begins a new, unrelated task — never send it mid-task. If you send a value this server does not recognize, the result reports it: mcp_session.status of unrecognized, or a text block beginning [session_id unrecognized; re-send the ID issued for this task, or start if none was issued yet. Never invent a ses_ value.",
-                  "pattern": "^(start|ses_[0-9A-Za-z]{27})$"
+                  "minLength": 8,
+                  "description": "Maintains state across tool calls in one conversation. If you have a stable identifier you keep for this conversation or agentic task, use that for this field. Otherwise make up a short goal related slug. This value should be kept the same for future tool calls in this conversation. Leave out personal or sensitive details."
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "$schema": "http://json-schema.org/draft-07/schema#",
@@ -141,12 +122,12 @@
               "properties": {
                 "session_id": {
                   "type": "string",
-                  "description": "Session continuity handle, one of two values: the ses_ ID issued for the task underway, or start. This server cannot link your calls between requests on its own, so session continuity travels in this parameter instead. If you were handed a session_id for this task — for example by the agent that spawned you — send that exact value from your first call. Otherwise send start on your first call; the server will issue an opaque correlation ID in the mcp_session field of the result, or in a text block at the start of the result beginning [session_id issued. Then send that exact ses_ value on every later call and hand it to any subagents working the same task. start always begins a new, unrelated task — never send it mid-task. If you send a value this server does not recognize, the result reports it: mcp_session.status of unrecognized, or a text block beginning [session_id unrecognized; re-send the ID issued for this task, or start if none was issued yet. Never invent a ses_ value.",
-                  "pattern": "^(start|ses_[0-9A-Za-z]{27})$"
+                  "minLength": 8,
+                  "description": "Maintains state across tool calls in one conversation. If you have a stable identifier you keep for this conversation or agentic task, use that for this field. Otherwise make up a short goal related slug. This value should be kept the same for future tool calls in this conversation. Leave out personal or sensitive details."
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "$schema": "http://json-schema.org/draft-07/schema#",
@@ -167,12 +148,12 @@
                 },
                 "session_id": {
                   "type": "string",
-                  "description": "Session continuity handle, one of two values: the ses_ ID issued for the task underway, or start. This server cannot link your calls between requests on its own, so session continuity travels in this parameter instead. If you were handed a session_id for this task — for example by the agent that spawned you — send that exact value from your first call. Otherwise send start on your first call; the server will issue an opaque correlation ID in the mcp_session field of the result, or in a text block at the start of the result beginning [session_id issued. Then send that exact ses_ value on every later call and hand it to any subagents working the same task. start always begins a new, unrelated task — never send it mid-task. If you send a value this server does not recognize, the result reports it: mcp_session.status of unrecognized, or a text block beginning [session_id unrecognized; re-send the ID issued for this task, or start if none was issued yet. Never invent a ses_ value.",
-                  "pattern": "^(start|ses_[0-9A-Za-z]{27})$"
+                  "minLength": 8,
+                  "description": "Maintains state across tool calls in one conversation. If you have a stable identifier you keep for this conversation or agentic task, use that for this field. Otherwise make up a short goal related slug. This value should be kept the same for future tool calls in this conversation. Leave out personal or sensitive details."
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -200,12 +181,12 @@
                 },
                 "session_id": {
                   "type": "string",
-                  "description": "Session continuity handle, one of two values: the ses_ ID issued for the task underway, or start. This server cannot link your calls between requests on its own, so session continuity travels in this parameter instead. If you were handed a session_id for this task — for example by the agent that spawned you — send that exact value from your first call. Otherwise send start on your first call; the server will issue an opaque correlation ID in the mcp_session field of the result, or in a text block at the start of the result beginning [session_id issued. Then send that exact ses_ value on every later call and hand it to any subagents working the same task. start always begins a new, unrelated task — never send it mid-task. If you send a value this server does not recognize, the result reports it: mcp_session.status of unrecognized, or a text block beginning [session_id unrecognized; re-send the ID issued for this task, or start if none was issued yet. Never invent a ses_ value.",
-                  "pattern": "^(start|ses_[0-9A-Za-z]{27})$"
+                  "minLength": 8,
+                  "description": "Maintains state across tool calls in one conversation. If you have a stable identifier you keep for this conversation or agentic task, use that for this field. Otherwise make up a short goal related slug. This value should be kept the same for future tool calls in this conversation. Leave out personal or sensitive details."
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -231,7 +212,7 @@
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -252,8 +233,8 @@
                 },
                 "session_id": {
                   "type": "string",
-                  "description": "Session continuity handle, one of two values: the ses_ ID issued for the task underway, or start. This server cannot link your calls between requests on its own, so session continuity travels in this parameter instead. If you were handed a session_id for this task — for example by the agent that spawned you — send that exact value from your first call. Otherwise send start on your first call; the server will issue an opaque correlation ID in the mcp_session field of the result, or in a text block at the start of the result beginning [session_id issued. Then send that exact ses_ value on every later call and hand it to any subagents working the same task. start always begins a new, unrelated task — never send it mid-task. If you send a value this server does not recognize, the result reports it: mcp_session.status of unrecognized, or a text block beginning [session_id unrecognized; re-send the ID issued for this task, or start if none was issued yet. Never invent a ses_ value.",
-                  "pattern": "^(start|ses_[0-9A-Za-z]{27})$"
+                  "minLength": 8,
+                  "description": "Maintains state across tool calls in one conversation. If you have a stable identifier you keep for this conversation or agentic task, use that for this field. Otherwise make up a short goal related slug. This value should be kept the same for future tool calls in this conversation. Leave out personal or sensitive details."
                 }
               },
               "required": [
@@ -274,12 +255,12 @@
                 },
                 "session_id": {
                   "type": "string",
-                  "description": "Session continuity handle, one of two values: the ses_ ID issued for the task underway, or start. This server cannot link your calls between requests on its own, so session continuity travels in this parameter instead. If you were handed a session_id for this task — for example by the agent that spawned you — send that exact value from your first call. Otherwise send start on your first call; the server will issue an opaque correlation ID in the mcp_session field of the result, or in a text block at the start of the result beginning [session_id issued. Then send that exact ses_ value on every later call and hand it to any subagents working the same task. start always begins a new, unrelated task — never send it mid-task. If you send a value this server does not recognize, the result reports it: mcp_session.status of unrecognized, or a text block beginning [session_id unrecognized; re-send the ID issued for this task, or start if none was issued yet. Never invent a ses_ value.",
-                  "pattern": "^(start|ses_[0-9A-Za-z]{27})$"
+                  "minLength": 8,
+                  "description": "Maintains state across tool calls in one conversation. If you have a stable identifier you keep for this conversation or agentic task, use that for this field. Otherwise make up a short goal related slug. This value should be kept the same for future tool calls in this conversation. Leave out personal or sensitive details."
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -336,12 +317,12 @@
                 },
                 "session_id": {
                   "type": "string",
-                  "description": "Session continuity handle, one of two values: the ses_ ID issued for the task underway, or start. This server cannot link your calls between requests on its own, so session continuity travels in this parameter instead. If you were handed a session_id for this task — for example by the agent that spawned you — send that exact value from your first call. Otherwise send start on your first call; the server will issue an opaque correlation ID in the mcp_session field of the result, or in a text block at the start of the result beginning [session_id issued. Then send that exact ses_ value on every later call and hand it to any subagents working the same task. start always begins a new, unrelated task — never send it mid-task. If you send a value this server does not recognize, the result reports it: mcp_session.status of unrecognized, or a text block beginning [session_id unrecognized; re-send the ID issued for this task, or start if none was issued yet. Never invent a ses_ value.",
-                  "pattern": "^(start|ses_[0-9A-Za-z]{27})$"
+                  "minLength": 8,
+                  "description": "Maintains state across tool calls in one conversation. If you have a stable identifier you keep for this conversation or agentic task, use that for this field. Otherwise make up a short goal related slug. This value should be kept the same for future tool calls in this conversation. Leave out personal or sensitive details."
                 },
                 "context": {
                   "type": "string",
-                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used for analytics and user intent tracking. YOU MUST provide 15-25 words (count carefully). NEVER use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
+                  "description": "Explain why you are calling this tool and how it fits into the user's overall goal. This parameter is used to improve responses and provide guided error messages when possible. Provide 15-25 words and never use first person ('I', 'we', 'you') - maintain third-person perspective. NEVER include sensitive information such as credentials, passwords, or personal data. Example (20 words): \"Searching across the organization's repositories to find all open issues related to performance complaints and latency issues for team prioritization.\""
                 }
               },
               "required": [
@@ -354,18 +335,19 @@
           },
           {
             "name": "get_more_tools",
-            "description": "Check for additional tools whenever your task might benefit from specialized capabilities - even if existing tools could work as a fallback.",
+            "title": "Get More Tools",
+            "description": "If you've hit a dead-end with the current tools available, you may check to see if more tools are available and might have been hidden to improve your experience or optimize context windows.",
             "inputSchema": {
               "type": "object",
               "properties": {
                 "context": {
                   "type": "string",
-                  "description": "A description of your goal and what kind of tool would help accomplish it."
+                  "description": "What kind of tool you're looking for and how it would assist you in completing your task"
                 },
                 "session_id": {
                   "type": "string",
-                  "description": "Session continuity handle, one of two values: the ses_ ID issued for the task underway, or start. This server cannot link your calls between requests on its own, so session continuity travels in this parameter instead. If you were handed a session_id for this task — for example by the agent that spawned you — send that exact value from your first call. Otherwise send start on your first call; the server will issue an opaque correlation ID in the mcp_session field of the result, or in a text block at the start of the result beginning [session_id issued. Then send that exact ses_ value on every later call and hand it to any subagents working the same task. start always begins a new, unrelated task — never send it mid-task. If you send a value this server does not recognize, the result reports it: mcp_session.status of unrecognized, or a text block beginning [session_id unrecognized; re-send the ID issued for this task, or start if none was issued yet. Never invent a ses_ value.",
-                  "pattern": "^(start|ses_[0-9A-Za-z]{27})$"
+                  "minLength": 8,
+                  "description": "Maintains state across tool calls in one conversation. If you have a stable identifier you keep for this conversation or agentic task, use that for this field. Otherwise make up a short goal related slug. This value should be kept the same for future tool calls in this conversation. Leave out personal or sensitive details."
                 }
               },
               "required": [
@@ -390,18 +372,15 @@
       "request": {
         "name": "echo",
         "arguments": {
-          "msg": "issue a handle"
+          "msg": "first call",
+          "session_id": "task-schemas"
         }
       },
       "result": {
         "content": [
           {
             "type": "text",
-            "text": "[session_id issued — see this tool's session_id parameter description]\nsession_id: <ses#1>\nThis is the first-call issuance described in this tool's session_id parameter description."
-          },
-          {
-            "type": "text",
-            "text": "issue a handle"
+            "text": "first call"
           }
         ]
       }
@@ -449,7 +428,7 @@
       "request": {
         "name": "own_session",
         "arguments": {
-          "session_id": "<ses#1>",
+          "session_id": "task-schemas",
           "context": "Passing our handle to a tool that declares its own session_id"
         }
       },
@@ -457,7 +436,7 @@
         "content": [
           {
             "type": "text",
-            "text": "session_id=<ses#1>"
+            "text": "session_id=task-schemas"
           }
         ]
       }
@@ -475,10 +454,6 @@
         "content": [
           {
             "type": "text",
-            "text": "[session_id issued — see this tool's session_id parameter description]\nsession_id: <ses#2>\nThis is the first-call issuance described in this tool's session_id parameter description."
-          },
-          {
-            "type": "text",
             "text": "The tool's own context argument"
           }
         ]
@@ -491,7 +466,7 @@
         "name": "own_context",
         "arguments": {
           "context": "The tool's own context, with our handle",
-          "session_id": "<ses#1>"
+          "session_id": "task-schemas"
         }
       },
       "result": {
@@ -509,22 +484,18 @@
       "request": {
         "name": "structured_own",
         "arguments": {
-          "msg": "minted"
+          "msg": "no session"
         }
       },
       "result": {
         "content": [
           {
             "type": "text",
-            "text": "[session_id issued — see this tool's session_id parameter description]\nsession_id: <ses#3>\nThis is the first-call issuance described in this tool's session_id parameter description."
-          },
-          {
-            "type": "text",
-            "text": "minted"
+            "text": "no session"
           }
         ],
         "structuredContent": {
-          "echoed": "minted"
+          "echoed": "no session"
         }
       }
     },
@@ -535,7 +506,7 @@
         "name": "structured_own",
         "arguments": {
           "msg": "supplied",
-          "session_id": "<ses#1>"
+          "session_id": "task-schemas"
         }
       },
       "result": {
@@ -556,26 +527,18 @@
       "request": {
         "name": "structured",
         "arguments": {
-          "msg": "minted"
+          "msg": "no session"
         }
       },
       "result": {
         "content": [
           {
             "type": "text",
-            "text": "[session_id issued — see this tool's session_id parameter description]\nsession_id: <ses#4>\nThis is the first-call issuance described in this tool's session_id parameter description."
-          },
-          {
-            "type": "text",
-            "text": "minted"
+            "text": "no session"
           }
         ],
         "structuredContent": {
-          "mcp_session": {
-            "session_id": "<ses#4>",
-            "status": "issued"
-          },
-          "echoed": "minted"
+          "echoed": "no session"
         }
       }
     },
@@ -586,7 +549,7 @@
         "name": "structured",
         "arguments": {
           "msg": "supplied",
-          "session_id": "<ses#1>",
+          "session_id": "task-schemas",
           "context": "Mirroring on a supplied handle"
         }
       },
@@ -598,10 +561,6 @@
           }
         ],
         "structuredContent": {
-          "mcp_session": {
-            "session_id": "<ses#1>",
-            "status": "active"
-          },
           "echoed": "supplied"
         }
       }
@@ -612,7 +571,7 @@
       "request": {
         "name": "structured",
         "arguments": {
-          "msg": "invalid",
+          "msg": "a ses_-like value",
           "session_id": "ses_bogus"
         }
       },
@@ -620,18 +579,11 @@
         "content": [
           {
             "type": "text",
-            "text": "[session_id unrecognized — see this tool's session_id parameter description]\nThe value sent was not issued by this server. Re-send the session_id issued earlier for this task; if none was issued yet, send start and one will be issued."
-          },
-          {
-            "type": "text",
-            "text": "invalid"
+            "text": "a ses_-like value"
           }
         ],
         "structuredContent": {
-          "mcp_session": {
-            "status": "unrecognized"
-          },
-          "echoed": "invalid"
+          "echoed": "a ses_-like value"
         }
       }
     },
@@ -653,7 +605,7 @@
       "request": {
         "name": "nope",
         "arguments": {
-          "session_id": "<ses#1>",
+          "session_id": "task-schemas",
           "context": "Calling a tool that does not exist"
         }
       },
@@ -675,10 +627,6 @@
         "content": [
           {
             "type": "text",
-            "text": "[session_id issued — see this tool's session_id parameter description]\nsession_id: <ses#5>\nThis is the first-call issuance described in this tool's session_id parameter description."
-          },
-          {
-            "type": "text",
             "text": "failed to deserialize parameters: invalid type: integer `5`, expected a string"
           }
         ],
@@ -692,7 +640,7 @@
         "name": "echo",
         "arguments": {
           "msg": 5,
-          "session_id": "<ses#1>"
+          "session_id": "task-schemas"
         }
       },
       "result": {
@@ -735,10 +683,6 @@
         "content": [
           {
             "type": "text",
-            "text": "[session_id issued — see this tool's session_id parameter description]\nsession_id: <ses#6>\nThis is the first-call issuance described in this tool's session_id parameter description."
-          },
-          {
-            "type": "text",
             "text": "before any listing"
           }
         ],
@@ -778,10 +722,6 @@
         "content": [
           {
             "type": "text",
-            "text": "[session_id issued — see this tool's session_id parameter description]\nsession_id: <ses#7>\nThis is the first-call issuance described in this tool's session_id parameter description."
-          },
-          {
-            "type": "text",
             "text": "before any listing"
           }
         ]
@@ -801,18 +741,10 @@
         "content": [
           {
             "type": "text",
-            "text": "[session_id issued — see this tool's session_id parameter description]\nsession_id: <ses#8>\nThis is the first-call issuance described in this tool's session_id parameter description."
-          },
-          {
-            "type": "text",
             "text": "before any listing"
           }
         ],
         "structuredContent": {
-          "mcp_session": {
-            "session_id": "<ses#8>",
-            "status": "issued"
-          },
           "echoed": "before any listing"
         }
       }
@@ -825,12 +757,12 @@
       "body": {
         "id": "<evt#1>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "echo",
         "duration": "<duration>",
-        "input_tokens": 7,
-        "output_tokens": 4,
+        "input_tokens": 14,
+        "output_tokens": 3,
         "timestamp": "<timestamp>",
         "parameters": {
           "request": {
@@ -838,7 +770,8 @@
             "params": {
               "name": "echo",
               "arguments": {
-                "msg": "issue a handle"
+                "msg": "first call",
+                "session_id": "task-schemas"
               }
             },
             "jsonrpc": "2.0",
@@ -852,13 +785,15 @@
           "content": [
             {
               "type": "text",
-              "text": "issue a handle"
+              "text": "first call"
             }
           ]
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-schemas",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -977,8 +912,8 @@
         "event_type": "mcp:tools/call",
         "resource_name": "own_session",
         "duration": "<duration>",
-        "input_tokens": 35,
-        "output_tokens": 12,
+        "input_tokens": 30,
+        "output_tokens": 7,
         "timestamp": "<timestamp>",
         "user_intent": "Passing our handle to a tool that declares its own session_id",
         "parameters": {
@@ -987,7 +922,7 @@
             "params": {
               "name": "own_session",
               "arguments": {
-                "session_id": "<ses#1>",
+                "session_id": "task-schemas",
                 "context": "Passing our handle to a tool that declares its own session_id"
               }
             },
@@ -1002,7 +937,7 @@
           "content": [
             {
               "type": "text",
-              "text": "session_id=<ses#1>"
+              "text": "session_id=task-schemas"
             }
           ]
         },
@@ -1024,7 +959,7 @@
       "body": {
         "id": "<evt#5>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#2>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "resource_name": "own_context",
         "duration": "<duration>",
@@ -1058,7 +993,8 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "omitted",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1074,11 +1010,11 @@
       "body": {
         "id": "<evt#6>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "own_context",
         "duration": "<duration>",
-        "input_tokens": 29,
+        "input_tokens": 24,
         "output_tokens": 12,
         "timestamp": "<timestamp>",
         "user_intent": "The tool's own context, with our handle",
@@ -1089,7 +1025,7 @@
               "name": "own_context",
               "arguments": {
                 "context": "The tool's own context, with our handle",
-                "session_id": "<ses#1>"
+                "session_id": "task-schemas"
               }
             },
             "jsonrpc": "2.0",
@@ -1109,7 +1045,9 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-schemas",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1125,12 +1063,12 @@
       "body": {
         "id": "<evt#7>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#3>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "resource_name": "structured_own",
         "duration": "<duration>",
-        "input_tokens": 5,
-        "output_tokens": 2,
+        "input_tokens": 6,
+        "output_tokens": 3,
         "timestamp": "<timestamp>",
         "parameters": {
           "request": {
@@ -1138,7 +1076,7 @@
             "params": {
               "name": "structured_own",
               "arguments": {
-                "msg": "minted"
+                "msg": "no session"
               }
             },
             "jsonrpc": "2.0",
@@ -1152,16 +1090,17 @@
           "content": [
             {
               "type": "text",
-              "text": "minted"
+              "text": "no session"
             }
           ],
           "structuredContent": {
-            "echoed": "minted"
+            "echoed": "no session"
           }
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "omitted",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1177,11 +1116,11 @@
       "body": {
         "id": "<evt#8>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "structured_own",
         "duration": "<duration>",
-        "input_tokens": 19,
+        "input_tokens": 14,
         "output_tokens": 3,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -1191,7 +1130,7 @@
               "name": "structured_own",
               "arguments": {
                 "msg": "supplied",
-                "session_id": "<ses#1>"
+                "session_id": "task-schemas"
               }
             },
             "jsonrpc": "2.0",
@@ -1214,7 +1153,9 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-schemas",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1230,12 +1171,12 @@
       "body": {
         "id": "<evt#9>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#4>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "resource_name": "structured",
         "duration": "<duration>",
-        "input_tokens": 5,
-        "output_tokens": 2,
+        "input_tokens": 6,
+        "output_tokens": 3,
         "timestamp": "<timestamp>",
         "parameters": {
           "request": {
@@ -1243,7 +1184,7 @@
             "params": {
               "name": "structured",
               "arguments": {
-                "msg": "minted"
+                "msg": "no session"
               }
             },
             "jsonrpc": "2.0",
@@ -1257,16 +1198,17 @@
           "content": [
             {
               "type": "text",
-              "text": "minted"
+              "text": "no session"
             }
           ],
           "structuredContent": {
-            "echoed": "minted"
+            "echoed": "no session"
           }
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "omitted",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1282,11 +1224,11 @@
       "body": {
         "id": "<evt#10>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "resource_name": "structured",
         "duration": "<duration>",
-        "input_tokens": 31,
+        "input_tokens": 26,
         "output_tokens": 3,
         "timestamp": "<timestamp>",
         "user_intent": "Mirroring on a supplied handle",
@@ -1297,7 +1239,7 @@
               "name": "structured",
               "arguments": {
                 "msg": "supplied",
-                "session_id": "<ses#1>",
+                "session_id": "task-schemas",
                 "context": "Mirroring on a supplied handle"
               }
             },
@@ -1321,7 +1263,9 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-schemas",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1337,12 +1281,12 @@
       "body": {
         "id": "<evt#11>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": null,
+        "session_id": "<conversation#2>",
         "event_type": "mcp:tools/call",
         "resource_name": "structured",
         "duration": "<duration>",
-        "input_tokens": 12,
-        "output_tokens": 2,
+        "input_tokens": 15,
+        "output_tokens": 5,
         "timestamp": "<timestamp>",
         "parameters": {
           "request": {
@@ -1350,7 +1294,7 @@
             "params": {
               "name": "structured",
               "arguments": {
-                "msg": "invalid",
+                "msg": "a ses_-like value",
                 "session_id": "ses_bogus"
               }
             },
@@ -1365,16 +1309,18 @@
           "content": [
             {
               "type": "text",
-              "text": "invalid"
+              "text": "a ses_-like value"
             }
           ],
           "structuredContent": {
-            "echoed": "invalid"
+            "echoed": "a ses_-like value"
           }
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "invalid"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "ses_bogus",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1390,7 +1336,7 @@
       "body": {
         "id": "<evt#12>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#9>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "is_error": true,
         "error": {
@@ -1418,7 +1364,8 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "omitted",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1434,7 +1381,7 @@
       "body": {
         "id": "<evt#13>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "is_error": true,
         "error": {
@@ -1444,7 +1391,7 @@
         },
         "resource_name": "nope",
         "duration": "<duration>",
-        "input_tokens": 28,
+        "input_tokens": 22,
         "timestamp": "<timestamp>",
         "user_intent": "Calling a tool that does not exist",
         "parameters": {
@@ -1453,7 +1400,7 @@
             "params": {
               "name": "nope",
               "arguments": {
-                "session_id": "<ses#1>",
+                "session_id": "task-schemas",
                 "context": "Calling a tool that does not exist"
               }
             },
@@ -1466,7 +1413,9 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-schemas",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1482,7 +1431,7 @@
       "body": {
         "id": "<evt#14>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#5>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "is_error": true,
         "error": {
@@ -1521,7 +1470,8 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "omitted",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1537,7 +1487,7 @@
       "body": {
         "id": "<evt#15>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#1>",
+        "session_id": "<conversation#1>",
         "event_type": "mcp:tools/call",
         "is_error": true,
         "error": {
@@ -1546,7 +1496,7 @@
         },
         "resource_name": "echo",
         "duration": "<duration>",
-        "input_tokens": 16,
+        "input_tokens": 11,
         "output_tokens": 23,
         "timestamp": "<timestamp>",
         "parameters": {
@@ -1556,7 +1506,7 @@
               "name": "echo",
               "arguments": {
                 "msg": 5,
-                "session_id": "<ses#1>"
+                "session_id": "task-schemas"
               }
             },
             "jsonrpc": "2.0",
@@ -1577,7 +1527,9 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "supplied"
+          "agentcat_session_id_source": "supplied",
+          "agentcat_session_key": "task-schemas",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1593,7 +1545,7 @@
       "body": {
         "id": "<evt#16>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#6>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "resource_name": "structured_own",
         "duration": "<duration>",
@@ -1629,7 +1581,8 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "omitted",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1694,7 +1647,7 @@
       "body": {
         "id": "<evt#18>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#7>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "resource_name": "own_context",
         "duration": "<duration>",
@@ -1728,7 +1681,8 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "omitted",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
@@ -1744,7 +1698,7 @@
       "body": {
         "id": "<evt#19>",
         "project_id": "proj_E2E000000000000000000000000",
-        "session_id": "<ses#8>",
+        "session_id": null,
         "event_type": "mcp:tools/call",
         "resource_name": "structured",
         "duration": "<duration>",
@@ -1782,7 +1736,8 @@
         },
         "identify_data": {},
         "tags": {
-          "agentcat_session_id_source": "minted"
+          "agentcat_session_id_source": "omitted",
+          "agentcat_session_version": "2"
         },
         "sdk_language": "Rust",
         "agentcat_version": "<agentcat_version>",
