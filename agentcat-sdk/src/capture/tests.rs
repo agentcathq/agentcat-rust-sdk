@@ -596,7 +596,10 @@ async fn captured_error_wins_over_error_data() {
     assert_eq!(captured_error(record), wrapper_shape(), "not InternalError");
 
     let expected = panic_response(&plain, "capture_then_panic").await;
-    assert_eq!(panic_response(&client, "capture_then_panic").await, expected);
+    assert_eq!(
+        panic_response(&client, "capture_then_panic").await,
+        expected
+    );
     let record = only_record(&sink);
     assert_eq!(record.error, Some(panic_shape("call_tool exploded")));
     assert!(
