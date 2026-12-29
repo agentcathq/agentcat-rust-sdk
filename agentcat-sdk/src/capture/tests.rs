@@ -1,6 +1,6 @@
 //! Panics and captured errors of a tool call, over in-memory connections: a panic of the tool is
-//! recorded and resumed, so the client gets no response, as without the SDK, and the server keeps
-//! serving; [`capture_error`] replaces the error of the record; a panic in a customer call the SDK
+//! recorded and resumed, so the client sees the same outcome as without the SDK, and the server
+//! keeps serving; [`capture_error`] replaces the error of the record; a panic in a customer call the SDK
 //! makes on the `tools/call` path (the rebuild's `list_tools`, `get_tool`, `get_info`) is contained
 //! and the call goes on.
 //!
@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use futures::FutureExt;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, InitializeRequestParams,
-    InitializeResult, JsonObject, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
-    ServerCapabilities, Tool,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorCode,
+    InitializeRequestParams, InitializeResult, JsonObject, ListToolsResult, PaginatedRequestParams,
+    ProtocolVersion, ServerCapabilities, Tool,
 };
 use rmcp::service::{MaybeSendFuture, RequestContext, RoleClient, RunningService, ServiceError};
 use rmcp::{ErrorData, RoleServer, ServerHandler, tool, tool_handler, tool_router};
@@ -36,7 +36,7 @@ use crate::test_support::rmcp::{RecordingSink, Sample, bare_context, connect};
 /// A connected test client.
 type Client = RunningService<RoleClient, InitializeRequestParams>;
 
-/// How long a client waits for the response to a call that must get none.
+/// How long to wait before treating a panicking call as unanswered.
 const NO_RESPONSE: Duration = Duration::from_millis(500);
 
 /// How long a call that must be answered may take (a rebuild that times out takes 5 s).
@@ -80,14 +80,17 @@ async fn call(
         .unwrap_or_else(|_| panic!("{name}: no response within {ANSWERED:?}"))
 }
 
-/// Calls the tool `name` without arguments; the server must not answer within [`NO_RESPONSE`].
-async fn unanswered(client: &Client, name: &str) {
-    let call = tokio::time::timeout(NO_RESPONSE, client.call_tool(params(name, json!({}))));
-    let outcome = call.await;
-    assert!(
-        outcome.is_err(),
-        "{name}: expected no response, got {outcome:?}"
-    );
+/// Calls a panicking tool. Older rmcp versions leave it unanswered; newer ones send an internal
+/// error. Return the wire error so tracked and plain handlers must have the same outcome.
+async fn panic_response(client: &Client, name: &str) -> Option<Value> {
+    match tokio::time::timeout(NO_RESPONSE, client.call_tool(params(name, json!({})))).await {
+        Err(_) => None,
+        Ok(Err(ServiceError::McpError(error))) => {
+            assert_eq!(error.code, ErrorCode::INTERNAL_ERROR);
+            Some(serde_json::to_value(error).expect("the error is JSON"))
+        }
+        outcome => panic!("{name}: expected no response or an internal error, got {outcome:?}"),
+    }
 }
 
 /// The one record `sink` holds.
@@ -359,17 +362,17 @@ impl ServerHandler for PanickingInfo {
     }
 }
 
-/// A panic of the tool reaches the client as it does without the SDK (no response), and the record
+/// A panic of the tool reaches the client as it does without the SDK, and the record
 /// has the panic: `type: "panic"`, the payload as the message, no response and no output tokens.
 /// The SDK resumes the panic with the tool's own payload.
 #[tokio::test]
 async fn panic_is_recorded_and_resumed() {
     let plain = connect(Sample, "plain").await;
-    unanswered(&plain, "explode").await;
+    let expected = panic_response(&plain, "explode").await;
 
     let (agentcat, sink) = recording();
     let client = connect(agentcat.track(Sample), "tracked").await;
-    unanswered(&client, "explode").await;
+    assert_eq!(panic_response(&client, "explode").await, expected);
     let record = only_record(&sink);
     assert_eq!(record.resource_name, "explode");
     assert!(record.is_error);
@@ -394,9 +397,12 @@ async fn panic_is_recorded_and_resumed() {
 /// panic.
 #[tokio::test]
 async fn server_keeps_serving_after_panic() {
+    let plain = connect(Sample, "plain").await;
+    let expected = panic_response(&plain, "explode").await;
+
     let (agentcat, sink) = recording();
     let client = connect(agentcat.track(Sample), "serving").await;
-    unanswered(&client, "explode").await;
+    assert_eq!(panic_response(&client, "explode").await, expected);
     let result = call(&client, "echo", json!({"msg": "still here"}))
         .await
         .expect("echo answers");
@@ -589,7 +595,11 @@ async fn captured_error_wins_over_error_data() {
     assert_eq!(record.response, None);
     assert_eq!(captured_error(record), wrapper_shape(), "not InternalError");
 
-    unanswered(&client, "capture_then_panic").await;
+    let expected = panic_response(&plain, "capture_then_panic").await;
+    assert_eq!(
+        panic_response(&client, "capture_then_panic").await,
+        expected
+    );
     let record = only_record(&sink);
     assert_eq!(record.error, Some(panic_shape("call_tool exploded")));
     assert!(
